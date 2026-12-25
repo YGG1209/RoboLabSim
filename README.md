@@ -109,8 +109,8 @@ graph TD
 
 ## 5. 实际运行录屏
 
-- **横屏 3D 写实空地协同仿真演示视频**：[点击查看 / 下载 `docs/demo_3d.mp4`](./docs/demo_3d.mp4)
-- **完整业务闭环与重启持久化恢复演示视频**：[点击查看 / 下载 `docs/demo_full.mp4`](./docs/demo_full.mp4)
+- **横屏 3D 写实空地协同仿真演示视频（点击之后需要点击View raw;下载视频后即可观看）**：[点击查看 / 下载 `docs/demo_3d.mp4`](./docs/demo_3d.mp4)
+- **完整业务闭环与重启持久化恢复演示视频（点击之后需要点击View raw;下载视频后即可观看）**：[点击查看 / 下载 `docs/demo_full.mp4`](./docs/demo_full.mp4)
 
 <!-- 提示：在 GitHub 网页端编辑 README.md 时，直接将 mp4 文件拖入此位置，即可自动生成网页内嵌播放器 -->
 
