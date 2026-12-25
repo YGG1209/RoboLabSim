@@ -47,14 +47,16 @@ class Lab3DBridge {
 }
 
 /**
- * 工业级离线 Three.js 3D 数字孪生实验室视口组件
+ * 工业级离线 Three.js 3D 数字孪生实验室视口组件（支持横屏全屏与自由漫游）
  */
 @Component
 export struct Lab3DViewport {
   engine: SimEngine | null = null;
   @Prop @Watch('onRenderTickChange') renderTick: number = 0;
+  @Prop isFullscreen: boolean = false;
   onCellTap: (gx: number, gy: number) => void = () => {};
   onSwitch2D: () => void = () => {};
+  onToggleFullscreen: () => void = () => {};
 
   private webController: webview.WebviewController = new webview.WebviewController();
   private isWebReady: boolean = false;
@@ -121,84 +123,143 @@ export struct Lab3DViewport {
   }
 
   build() {
-    Column({ space: 8 }) {
-      // 3D 视口标题与 3D/2D 切换栏
-      Row() {
-        Row({ space: 6 }) {
-          Circle()
-            .width(8)
-            .height(8)
-            .fill(this.engine !== null && this.engine.isDeviceOn(DeviceType.ALARM_SIREN)
-              ? AppColors.CRIMSON
-              : AppColors.CYAN)
-          Text('3D 实验室数字孪生视口')
-            .fontSize(13)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppColors.TEXT_PRIMARY)
-        }
+    if (this.isFullscreen) {
+      // 横屏全屏沉浸式 3D 视口
+      Stack({ alignContent: Alignment.TopEnd }) {
+        Web({ src: $rawfile('lab3d.html'), controller: this.webController })
+          .width('100%')
+          .height('100%')
+          .backgroundColor('#050B16')
+          .javaScriptAccess(true)
+          .domStorageAccess(true)
+          .fileAccess(true)
+          .javaScriptProxy({
+            object: this.bridge,
+            name: 'roboBridge',
+            methodList: ['onCellTap', 'onSceneReady'],
+            controller: this.webController
+          })
+          .onPageEnd(() => {
+            this.isWebReady = true;
+            this.pushStateTo3D();
+          })
 
-        Blank()
-
-        Row({ space: 6 }) {
+        // 右上角全屏悬浮控制条
+        Row({ space: 8 }) {
           if (this.engine !== null) {
-            Text(ModelLabels.getRobotStateName(this.engine.robot.state))
-              .fontSize(10.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.getRobotAccentColor(this.engine.robot.state))
-              .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-              .backgroundColor('#111E36')
-              .borderRadius(8)
+            Row({ space: 6 }) {
+              Circle()
+                .width(7)
+                .height(7)
+                .fill(this.getRobotAccentColor(this.engine.robot.state))
+              Text(`${ModelLabels.getRobotStateName(this.engine.robot.state)} · 电量 ${this.engine.robot.battery.toFixed(0)}%`)
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(AppColors.TEXT_PRIMARY)
+            }
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .backgroundColor('#CC081224')
+            .borderRadius(9)
+            .border({ width: 1, color: AppColors.BORDER_SUBTLE })
           }
 
-          Text('切 2D 态势')
-            .fontSize(10.5)
+          Text('⤢ 退出横屏')
+            .fontSize(11.5)
             .fontWeight(FontWeight.Bold)
             .fontColor('#050A14')
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .padding({ left: 11, right: 11, top: 6, bottom: 6 })
             .backgroundColor(AppColors.CYAN)
-            .borderRadius(8)
+            .borderRadius(9)
             .onClick(() => {
-              this.onSwitch2D();
+              this.onToggleFullscreen();
             })
         }
+        .margin({ top: 10, right: 12 })
       }
       .width('100%')
+      .height('100%')
+      .backgroundColor('#050B16')
+    } else {
+      // 竖屏主界面内嵌 3D 视口卡片
+      Column({ space: 8 }) {
+        Row() {
+          Row({ space: 6 }) {
+            Circle()
+              .width(8)
+              .height(8)
+              .fill(this.engine !== null && this.engine.isDeviceOn(DeviceType.ALARM_SIREN)
+                ? AppColors.CRIMSON
+                : AppColors.CYAN)
+            Text('3D 实验室数字孪生')
+              .fontSize(13)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppColors.TEXT_PRIMARY)
+          }
 
-      // 离线 WebGL 3D 视口容器
-      Web({ src: $rawfile('lab3d.html'), controller: this.webController })
+          Blank()
+
+          Row({ space: 6 }) {
+            Text('⛶ 横屏全屏')
+              .fontSize(10.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppColors.CYAN)
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .backgroundColor(AppColors.CYAN_SOFT)
+              .borderRadius(8)
+              .border({ width: 1, color: AppColors.CYAN_BORDER })
+              .onClick(() => {
+                this.onToggleFullscreen();
+              })
+
+            Text('切 2D')
+              .fontSize(10.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#050A14')
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .backgroundColor(AppColors.CYAN)
+              .borderRadius(8)
+              .onClick(() => {
+                this.onSwitch2D();
+              })
+          }
+        }
         .width('100%')
-        .height(275)
-        .borderRadius(12)
-        .backgroundColor('#050B16')
-        .javaScriptAccess(true)
-        .domStorageAccess(true)
-        .fileAccess(true)
-        .javaScriptProxy({
-          object: this.bridge,
-          name: 'roboBridge',
-          methodList: ['onCellTap', 'onSceneReady'],
-          controller: this.webController
-        })
-        .onPageEnd(() => {
-          this.isWebReady = true;
-          this.pushStateTo3D();
-        })
+
+        Web({ src: $rawfile('lab3d.html'), controller: this.webController })
+          .width('100%')
+          .height(275)
+          .borderRadius(12)
+          .backgroundColor('#050B16')
+          .javaScriptAccess(true)
+          .domStorageAccess(true)
+          .fileAccess(true)
+          .javaScriptProxy({
+            object: this.bridge,
+            name: 'roboBridge',
+            methodList: ['onCellTap', 'onSceneReady'],
+            controller: this.webController
+          })
+          .onPageEnd(() => {
+            this.isWebReady = true;
+            this.pushStateTo3D();
+          })
+      }
+      .width('100%')
+      .padding(12)
+      .backgroundColor(AppColors.CARD_BG)
+      .borderRadius(AppMetrics.RADIUS_LG)
+      .border({
+        width: 1.2,
+        color: this.engine !== null && this.engine.isDeviceOn(DeviceType.ALARM_SIREN)
+          ? AppColors.CRIMSON
+          : AppColors.CYAN_BORDER
+      })
+      .shadow({
+        radius: 16,
+        color: '#44000000',
+        offsetX: 0,
+        offsetY: 4
+      })
     }
-    .width('100%')
-    .padding(12)
-    .backgroundColor(AppColors.CARD_BG)
-    .borderRadius(AppMetrics.RADIUS_LG)
-    .border({
-      width: 1.2,
-      color: this.engine !== null && this.engine.isDeviceOn(DeviceType.ALARM_SIREN)
-        ? AppColors.CRIMSON
-        : AppColors.CYAN_BORDER
-    })
-    .shadow({
-      radius: 16,
-      color: '#44000000',
-      offsetX: 0,
-      offsetY: 4
-    })
   }
 }

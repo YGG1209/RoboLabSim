@@ -1,3 +1,5 @@
+import { common } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
 import { AppColors, AppMetrics } from '../common/Theme';
 import { DeviceControlTile, KpiMetricCard, WidgetHelper } from '../components/DashboardWidgets';
 import { Lab3DViewport } from '../components/Lab3DViewport';
@@ -25,6 +27,7 @@ struct Index {
 
   @State currentTab: number = 0;
   @State use3DView: boolean = true;
+  @State is3DFullscreen: boolean = false;
   @State isRunning: boolean = true;
   @State simSpeed: number = 1; // 1x / 2x / 4x
   @State renderTick: number = 0;
@@ -63,6 +66,35 @@ struct Index {
   aboutToDisappear(): void {
     this.stopTimer();
     this.persistState();
+    if (this.is3DFullscreen) {
+      this.setLandscapeFullscreen(false);
+    }
+  }
+
+  onBackPress(): boolean {
+    if (this.is3DFullscreen) {
+      this.setLandscapeFullscreen(false);
+      return true;
+    }
+    return false;
+  }
+
+  private setLandscapeFullscreen(enable: boolean): void {
+    this.is3DFullscreen = enable;
+    try {
+      let ctx = getContext(this) as common.UIAbilityContext;
+      window.getLastWindow(ctx).then((win: window.Window) => {
+        win.setPreferredOrientation(
+          enable ? window.Orientation.LANDSCAPE : window.Orientation.PORTRAIT
+        ).catch(() => {});
+        win.setWindowSystemBarEnable(
+          enable ? [] : ['status', 'navigation']
+        ).catch(() => {});
+      }).catch(() => {});
+    } catch (err) {
+      // 预览器环境下跳过系统窗口旋转调用
+    }
+    this.showToast(enable ? '已进入横屏全屏 3D 自由漫游模式' : '已返回竖屏总控台', false);
   }
 
   private syncUiFromEngine(): void {
@@ -284,12 +316,16 @@ struct Index {
         Lab3DViewport({
           engine: this.engine,
           renderTick: this.renderTick,
+          isFullscreen: false,
           onCellTap: (gx: number, gy: number) => {
             this.handleMapCellTap(gx, gy);
           },
           onSwitch2D: () => {
             this.use3DView = false;
             this.showToast('已切换至 2D 平面态势图模式', false);
+          },
+          onToggleFullscreen: () => {
+            this.setLandscapeFullscreen(true);
           }
         })
       } else {
@@ -302,7 +338,7 @@ struct Index {
             }
           })
 
-          Button('🧊 切换至 3D 数字孪生仿真视口（推荐在手机模拟器体验）')
+          Button('🧊 切换至 3D 数字孪生仿真视口（支持横屏全屏漫游）')
             .width('100%')
             .height(34)
             .fontSize(11.5)
@@ -678,68 +714,90 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      Column() {
-        this.TopHudHeader()
+      if (this.is3DFullscreen) {
+        // 横屏全屏独占 3D 视口（彻底脱离 Scroll，手势零冲突）
+        Lab3DViewport({
+          engine: this.engine,
+          renderTick: this.renderTick,
+          isFullscreen: true,
+          onCellTap: (gx: number, gy: number) => {
+            this.handleMapCellTap(gx, gy);
+          },
+          onSwitch2D: () => {
+            this.setLandscapeFullscreen(false);
+            this.use3DView = false;
+          },
+          onToggleFullscreen: () => {
+            this.setLandscapeFullscreen(false);
+          }
+        })
+          .width('100%')
+          .height('100%')
+      } else {
+        Column() {
+          this.TopHudHeader()
 
-        Scroll() {
-          Column() {
-            if (this.currentTab === 0) {
-              this.DashboardTabView()
-            } else if (this.currentTab === 1) {
-              RuleStudioPanel({
-                engine: this.engine,
-                renderTick: this.renderTick,
-                onEngineUpdated: () => {
-                  this.persistState();
-                  this.syncUiFromEngine();
-                },
-                onNotify: (msg: string, isError: boolean) => {
-                  this.showToast(msg, isError);
-                }
-              })
-            } else if (this.currentTab === 2) {
-              MockBenchPanel({
-                engine: this.engine,
-                renderTick: this.renderTick,
-                testResults: $testResults,
-                onEngineUpdated: () => {
-                  this.persistState();
-                  this.syncUiFromEngine();
-                },
-                onNotify: (msg: string, isError: boolean) => {
-                  this.showToast(msg, isError);
-                }
-              })
-            } else {
-              this.LogsAndStorageTabView()
+          Scroll() {
+            Column() {
+              if (this.currentTab === 0) {
+                this.DashboardTabView()
+              } else if (this.currentTab === 1) {
+                RuleStudioPanel({
+                  engine: this.engine,
+                  renderTick: this.renderTick,
+                  onEngineUpdated: () => {
+                    this.persistState();
+                    this.syncUiFromEngine();
+                  },
+                  onNotify: (msg: string, isError: boolean) => {
+                    this.showToast(msg, isError);
+                  }
+                })
+              } else if (this.currentTab === 2) {
+                MockBenchPanel({
+                  engine: this.engine,
+                  renderTick: this.renderTick,
+                  testResults: $testResults,
+                  onEngineUpdated: () => {
+                    this.persistState();
+                    this.syncUiFromEngine();
+                  },
+                  onNotify: (msg: string, isError: boolean) => {
+                    this.showToast(msg, isError);
+                  }
+                })
+              } else {
+                this.LogsAndStorageTabView()
+              }
             }
+            .width('100%')
+            .padding(AppMetrics.PADDING_PAGE)
+          }
+          .align(Alignment.Top)
+          .layoutWeight(1)
+          .width('100%')
+          .scrollBar(BarState.Off)
+
+          Row() {
+            this.TabItemButton(0, '🛰️', '态势总控')
+            this.TabItemButton(1, '⚙️', '规则编排')
+            this.TabItemButton(2, '🧪', 'Mock测试')
+            this.TabItemButton(3, '📜', '日志存档')
           }
           .width('100%')
-          .padding(AppMetrics.PADDING_PAGE)
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-
-        Row() {
-          this.TabItemButton(0, '🛰️', '态势总控')
-          this.TabItemButton(1, '⚙️', '规则编排')
-          this.TabItemButton(2, '🧪', 'Mock测试')
-          this.TabItemButton(3, '📜', '日志存档')
+          .backgroundColor('#081224')
+          .border({ width: { top: 1 }, color: AppColors.BORDER_SUBTLE })
         }
         .width('100%')
-        .backgroundColor('#081224')
-        .border({ width: { top: 1 }, color: AppColors.BORDER_SUBTLE })
+        .height('100%')
+        .linearGradient({
+          angle: 180,
+          colors: [
+            [AppColors.BG_GRADIENT_TOP, 0.0],
+            [AppColors.BG_GRADIENT_BOTTOM, 1.0]
+          ]
+        })
       }
-      .width('100%')
-      .height('100%')
-      .linearGradient({
-        angle: 180,
-        colors: [
-          [AppColors.BG_GRADIENT_TOP, 0.0],
-          [AppColors.BG_GRADIENT_BOTTOM, 1.0]
-        ]
-      })
 
       if (this.toastText.length > 0) {
         Row({ space: 6 }) {
@@ -754,7 +812,7 @@ struct Index {
             .maxLines(2)
         }
         .padding({ left: 14, right: 14, top: 9, bottom: 9 })
-        .margin({ top: 64, left: 16, right: 16 })
+        .margin({ top: this.is3DFullscreen ? 12 : 64, left: 16, right: 16 })
         .backgroundColor(this.toastIsError ? '#EE2A0E1B' : '#EE0B1F3A')
         .borderRadius(12)
         .border({

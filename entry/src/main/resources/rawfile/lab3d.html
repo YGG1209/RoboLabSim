@@ -21,17 +21,17 @@
         }
         .hud-top-left {
           position: fixed;
-          top: 8px;
-          left: 8px;
+          top: 10px;
+          left: 10px;
           display: flex;
           align-items: center;
           gap: 6px;
-          padding: 4px 8px;
-          background: rgba(8, 18, 36, 0.78);
+          padding: 5px 9px;
+          background: rgba(8, 18, 36, 0.8);
           border: 1px solid rgba(0, 240, 255, 0.35);
           border-radius: 8px;
           color: #e2e8f0;
-          font-size: 10px;
+          font-size: 10.5px;
           pointer-events: none;
           backdrop-filter: blur(4px);
         }
@@ -42,20 +42,60 @@
           background: #00f0ff;
           box-shadow: 0 0 8px #00f0ff;
         }
+        .ctrl-bar-left {
+          position: fixed;
+          left: 10px;
+          bottom: 10px;
+          display: flex;
+          flex-direction: column;
+          gap: 5px;
+          z-index: 10;
+        }
+        .mode-group {
+          display: flex;
+          gap: 4px;
+          padding: 3px;
+          background: rgba(8, 18, 36, 0.85);
+          border: 1px solid rgba(56, 189, 248, 0.32);
+          border-radius: 9px;
+          width: fit-content;
+        }
+        .mode-btn {
+          padding: 4px 9px;
+          font-size: 10.5px;
+          font-weight: 600;
+          color: #94a3b8;
+          background: transparent;
+          border: none;
+          border-radius: 6px;
+          cursor: pointer;
+        }
+        .mode-btn.active {
+          color: #050a14;
+          background: #00f0ff;
+        }
+        .hint-bottom {
+          padding: 3px 7px;
+          border-radius: 6px;
+          background: rgba(5, 10, 20, 0.72);
+          color: #94a3b8;
+          font-size: 9.5px;
+          pointer-events: none;
+        }
         .cam-bar {
           position: fixed;
-          right: 8px;
-          bottom: 8px;
+          right: 10px;
+          bottom: 10px;
           display: flex;
           gap: 5px;
           z-index: 10;
         }
         .cam-btn {
-          padding: 4px 8px;
-          font-size: 10px;
+          padding: 5px 9px;
+          font-size: 10.5px;
           font-weight: 600;
           color: #cbd5e1;
-          background: rgba(11, 22, 44, 0.84);
+          background: rgba(11, 22, 44, 0.86);
           border: 1px solid rgba(56, 189, 248, 0.35);
           border-radius: 7px;
           cursor: pointer;
@@ -64,17 +104,6 @@
           color: #050a14;
           background: #00f0ff;
           border-color: #00f0ff;
-        }
-        .hint-bottom {
-          position: fixed;
-          left: 8px;
-          bottom: 8px;
-          padding: 3px 7px;
-          border-radius: 6px;
-          background: rgba(5, 10, 20, 0.7);
-          color: #94a3b8;
-          font-size: 9.5px;
-          pointer-events: none;
         }
         #err-box {
           display: none;
@@ -99,7 +128,13 @@
     <span id="hudText">ISAAC-STYLE 3D VIEWPORT · 60FPS</span>
 </div>
 
-<div class="hint-bottom">单指旋转 · 双指缩放 · 轻点地面 A* 寻路</div>
+<div class="ctrl-bar-left">
+    <div class="mode-group">
+        <button class="mode-btn active" id="btnOrbit" onclick="setDragMode('orbit')">🔄 旋转</button>
+        <button class="mode-btn" id="btnPan" onclick="setDragMode('pan')">✋ 平移</button>
+    </div>
+    <div class="hint-bottom" id="hintBar">拖动旋转 · 右键/双指平移缩放 · 轻点地面寻路</div>
+</div>
 
 <div class="cam-bar">
     <button class="cam-btn active" id="btnIso" onclick="setCameraMode('iso')">全景</button>
@@ -133,6 +168,10 @@
         };
       }
 
+      function clamp(val, min, max) {
+        return Math.max(min, Math.min(max, val));
+      }
+
       // 1. 渲染器与 ACES 电影级色调映射
       const canvas = document.getElementById('viewport');
       const renderer = new THREE.WebGLRenderer({
@@ -141,7 +180,6 @@
         powerPreference: 'high-performance'
       });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(window.innerWidth, window.innerHeight, false);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -149,36 +187,99 @@
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x050b16);
-      scene.fog = new THREE.FogExp2(0x050b16, 0.036);
+      scene.fog = new THREE.FogExp2(0x050b16, 0.032);
 
-      const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 80);
+      const camera = new THREE.PerspectiveCamera(44, 1.5, 0.1, 80);
 
-      // 相机轨道参数
-      let camMode = 'iso';
+      let lastW = 0;
+      let lastH = 0;
+      function syncViewportSize() {
+        const w = window.innerWidth || canvas.clientWidth || 360;
+        const h = window.innerHeight || canvas.clientHeight || 275;
+        if (w > 0 && h > 0 && (w !== lastW || h !== lastH)) {
+          lastW = w;
+          lastH = h;
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h, false);
+        }
+      }
+      syncViewportSize();
+
+      // 相机轨道与自由平移状态
+      let camMode = 'iso'; // 'iso' | 'follow' | 'top' | 'free'
+      let dragMode = 'orbit'; // 'orbit' | 'pan'
       let camAzimuth = 0.62;
       let camPolar = 0.88;
       let camDist = 11.4;
-      const camTarget = new THREE.Vector3(0, 0.2, 0.1);
-      const desiredTarget = new THREE.Vector3(0, 0.2, 0.1);
+      const camTarget = new THREE.Vector3(0, 0.25, 0.1);
+      const desiredTarget = new THREE.Vector3(0, 0.25, 0.1);
+
+      function updateCamButtons() {
+        document.getElementById('btnIso').className = 'cam-btn' + (camMode === 'iso' ? ' active' : '');
+        document.getElementById('btnFollow').className = 'cam-btn' + (camMode === 'follow' ? ' active' : '');
+        document.getElementById('btnTop').className = 'cam-btn' + (camMode === 'top' ? ' active' : '');
+      }
+
+      window.setDragMode = function (mode) {
+        dragMode = mode;
+        document.getElementById('btnOrbit').className = 'mode-btn' + (mode === 'orbit' ? ' active' : '');
+        document.getElementById('btnPan').className = 'mode-btn' + (mode === 'pan' ? ' active' : '');
+        document.getElementById('hintBar').textContent = mode === 'pan'
+          ? '拖动自由平移镜头 · 滚轮/双指缩放 · 轻点地面寻路'
+          : '拖动旋转视角 · 右键/双指平移缩放 · 轻点地面寻路';
+      };
 
       window.setCameraMode = function (mode) {
         camMode = mode;
-        document.getElementById('btnIso').className = 'cam-btn' + (mode === 'iso' ? ' active' : '');
-        document.getElementById('btnFollow').className = 'cam-btn' + (mode === 'follow' ? ' active' : '');
-        document.getElementById('btnTop').className = 'cam-btn' + (mode === 'top' ? ' active' : '');
+        updateCamButtons();
         if (mode === 'iso') {
           camAzimuth = 0.62;
           camPolar = 0.88;
           camDist = 11.4;
+          desiredTarget.set(0, 0.25, 0.1);
         } else if (mode === 'follow') {
           camPolar = 0.92;
-          camDist = 5.4;
+          camDist = 5.2;
         } else if (mode === 'top') {
           camAzimuth = 0.0;
-          camPolar = 0.14;
-          camDist = 12.2;
+          camPolar = 0.12;
+          camDist = 11.8;
+          desiredTarget.set(0, 0.2, 0.0);
         }
       };
+
+      // 平移焦点的地面辅助准星（拖拽平移时短暂显示）
+      let panIndicatorAlpha = 0;
+      const panReticleMat = new THREE.MeshBasicMaterial({
+        color: 0x00f0ff,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      const panReticle = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.23, 28), panReticleMat);
+      panReticle.rotation.x = -Math.PI / 2;
+      panReticle.position.y = 0.035;
+      scene.add(panReticle);
+
+      function panCameraByPixels(dx, dy) {
+        if (camMode !== 'free') {
+          camMode = 'free';
+          updateCamButtons();
+        }
+        const panScale = camDist * 0.0017;
+        const rightX = Math.cos(camAzimuth);
+        const rightZ = -Math.sin(camAzimuth);
+        const fwdX = -Math.sin(camAzimuth);
+        const fwdZ = -Math.cos(camAzimuth);
+
+        desiredTarget.x += (-rightX * dx + fwdX * dy) * panScale;
+        desiredTarget.z += (-rightZ * dx + fwdZ * dy) * panScale;
+        desiredTarget.x = clamp(desiredTarget.x, -5.4, 5.4);
+        desiredTarget.z = clamp(desiredTarget.z, -4.0, 4.0);
+        panIndicatorAlpha = 0.85;
+      }
 
       // 2. 工业实验室 PBR 光照系统
       const hemiLight = new THREE.HemisphereLight(0x88ccff, 0x0b1526, 0.72);
@@ -214,7 +315,6 @@
         const cw = c.width / COLS;
         const ch = c.height / ROWS;
 
-        // 细微金属砖纹理
         for (let r = 0; r < ROWS; r++) {
           for (let col = 0; col < COLS; col++) {
             g.fillStyle = (r + col) % 2 === 0 ? '#0e192d' : '#0b1424';
@@ -222,7 +322,6 @@
           }
         }
 
-        // 主网格线
         g.strokeStyle = 'rgba(0, 240, 255, 0.26)';
         g.lineWidth = 2;
         for (let col = 0; col <= COLS; col++) {
@@ -238,7 +337,6 @@
           g.stroke();
         }
 
-        // 十字节点微标
         g.fillStyle = 'rgba(0, 240, 255, 0.65)';
         for (let col = 1; col < COLS; col++) {
           for (let r = 1; r < ROWS; r++) {
@@ -247,7 +345,6 @@
           }
         }
 
-        // 外缘工业警戒边框
         g.strokeStyle = 'rgba(56, 189, 248, 0.7)';
         g.lineWidth = 6;
         g.strokeRect(3, 3, c.width - 6, c.height - 6);
@@ -268,7 +365,6 @@
       floorMesh.receiveShadow = true;
       scene.add(floorMesh);
 
-      // 实验室外围底座与半透明科技护墙
       const baseSlab = new THREE.Mesh(
         new THREE.BoxGeometry(COLS + 0.4, 0.24, ROWS + 0.4),
         new THREE.MeshStandardMaterial({ color: 0x07101f, roughness: 0.7, metalness: 0.5 })
@@ -293,7 +389,6 @@
       rightWall.receiveShadow = true;
       scene.add(rightWall);
 
-      // 墙体顶部青色光带
       const wallNeonMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
       const backNeon = new THREE.Mesh(new THREE.BoxGeometry(COLS + 0.2, 0.035, 0.12), wallNeonMat);
       backNeon.position.set(0, 1.36, -ROWS / 2 - 0.05);
@@ -302,7 +397,7 @@
       rightNeon.position.set(COLS / 2 + 0.05, 1.36, 0);
       scene.add(rightNeon);
 
-      // 4. 高精度 3D 实验室固定工位（严格对齐 PathFinder.OBSTACLES）
+      // 4. 高精度 3D 实验室固定工位
       const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1b2942, roughness: 0.35, metalness: 0.72 });
       const slateMetal = new THREE.MeshStandardMaterial({ color: 0x263856, roughness: 0.4, metalness: 0.6 });
       const cyanGlowMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
@@ -323,7 +418,6 @@
         leg.castShadow = true;
         optGroup.add(leg);
       });
-      // 台面激光发射器、分光镜与激光束
       const laserEmitter = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.18), slateMetal);
       laserEmitter.position.set(-0.62, 0.76, 0);
       optGroup.add(laserEmitter);
@@ -373,7 +467,6 @@
       armTable.receiveShadow = true;
       armStation.add(armTable);
 
-      // 机械臂多关节层次骨骼
       const armJointColor = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.65 });
       const armBase = new THREE.Group();
       armBase.position.set(-0.22, 0.42, 0);
@@ -406,7 +499,6 @@
       gripper.position.y = 0.5;
       elbowPivot.add(gripper);
 
-      // 工作台目标工件
       const workpiece = new THREE.Mesh(
         new THREE.BoxGeometry(0.24, 0.14, 0.24),
         new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.8 })
@@ -472,7 +564,6 @@
       scene.add(dockGroup);
 
       // 6. 四大联动执行设备 3D 模型
-      // (1) 精密空调 (9,0)
       const acPos = gridToWorld(9, 0);
       const acGroup = new THREE.Group();
       acGroup.position.set(acPos.x, 0, acPos.z);
@@ -489,7 +580,6 @@
       acGroup.add(acLight);
       scene.add(acGroup);
 
-      // (2) 强力排风涡轮 (9,3)
       const fanPos = gridToWorld(9, 3);
       const fanGroup = new THREE.Group();
       fanGroup.position.set(fanPos.x + 0.12, 0.75, fanPos.z);
@@ -516,14 +606,12 @@
       fanGroup.add(fanBlades);
       scene.add(fanGroup);
 
-      // (3) 实验室主照明顶灯条 (4,0)
       const lightPos = gridToWorld(4, 0);
       const ceilingBarMat = new THREE.MeshBasicMaterial({ color: 0xffb300 });
       const ceilingBar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, 0.24), ceilingBarMat);
       ceilingBar.position.set(lightPos.x, 1.38, lightPos.z - 0.2);
       scene.add(ceilingBar);
 
-      // (4) 声光应急告警立柱 (0,6)
       const alarmPos = gridToWorld(0, 6);
       const alarmGroup = new THREE.Group();
       alarmGroup.position.set(alarmPos.x, 0, alarmPos.z);
@@ -539,7 +627,7 @@
       alarmGroup.add(alarmLight);
       scene.add(alarmGroup);
 
-      // 7. 3D 巡检机器人 ROBO-X1（Isaac AMR 风格 + 旋转激光雷达）
+      // 7. 3D 巡检机器人 ROBO-X1（AMR + 旋转激光雷达）
       const robotGroup = new THREE.Group();
       const initRPos = gridToWorld(1, 1);
       robotGroup.position.set(initRPos.x, 0, initRPos.z);
@@ -560,7 +648,6 @@
       topDeck.castShadow = true;
       robotGroup.add(topDeck);
 
-      // 4 个工业全向轮
       const wheelMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.85, metalness: 0.2 });
       [[-0.31, 0.2], [0.31, 0.2], [-0.31, -0.2], [0.31, -0.2]].forEach((wp) => {
         const w = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 16), wheelMat);
@@ -569,7 +656,6 @@
         robotGroup.add(w);
       });
 
-      // 车身发光状态灯带
       const robotAccentMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
       const sideStripL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.54), robotAccentMat);
       sideStripL.position.set(-0.295, 0.22, 0);
@@ -578,7 +664,6 @@
       sideStripR.position.set(0.295, 0.22, 0);
       robotGroup.add(sideStripR);
 
-      // 车头双白光头灯
       const headLightMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
       const hl1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.03), headLightMat);
       hl1.position.set(-0.15, 0.22, 0.345);
@@ -587,7 +672,6 @@
       hl2.position.set(0.15, 0.22, 0.345);
       robotGroup.add(hl2);
 
-      // 顶部 360° 旋转 LiDAR 激光雷达 + 扫描扇面
       const lidarGroup = new THREE.Group();
       lidarGroup.position.y = 0.45;
       const lidarCap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.12, 20), darkMetal);
@@ -646,7 +730,7 @@
       const smokePoints = new THREE.Points(smokeGeo, smokeMat);
       scene.add(smokePoints);
 
-      // 10. 仿真状态变量（接收 ArkTS 实时推送）
+      // 10. 仿真状态同步
       const simState = {
         robotX: 1,
         robotY: 1,
@@ -745,16 +829,20 @@
         rebuildPathMeshes();
       };
 
-      // 11. 丝滑手势交互（单指旋转 / 双指缩放 / 轻点地板 Raycaster 射线拾取）
+      // 11. 自由相机交互（单指按模式旋转/平移 + 双指同时平移与缩放 + 鼠标右键随时平移 + 轻点寻路）
       const raycaster = new THREE.Raycaster();
       const pointerNdc = new THREE.Vector2();
       let isDragging = false;
+      let activeButton = 0; // 0 左键，2 右键/中键
       let startX = 0;
       let startY = 0;
       let lastX = 0;
       let lastY = 0;
       let movedDist = 0;
+
       let pinchStartDist = 0;
+      let lastTwoCenterX = 0;
+      let lastTwoCenterY = 0;
 
       function tryPickFloor(clientX, clientY) {
         const rect = canvas.getBoundingClientRect();
@@ -773,6 +861,8 @@
         }
       }
 
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
       canvas.addEventListener('touchstart', (e) => {
         e.preventDefault();
         if (e.touches.length === 1) {
@@ -782,9 +872,11 @@
           movedDist = 0;
         } else if (e.touches.length === 2) {
           isDragging = false;
-          const dx = e.touches[0].clientX - e.touches[1].clientX;
-          const dy = e.touches[0].clientY - e.touches[1].clientY;
-          pinchStartDist = Math.hypot(dx, dy);
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          pinchStartDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+          lastTwoCenterX = (t0.clientX + t1.clientX) * 0.5;
+          lastTwoCenterY = (t0.clientY + t1.clientY) * 0.5;
         }
       }, { passive: false });
 
@@ -796,68 +888,94 @@
           const dx = cx - lastX;
           const dy = cy - lastY;
           movedDist += Math.hypot(dx, dy);
-          camAzimuth -= dx * 0.008;
-          camPolar = Math.max(0.14, Math.min(1.38, camPolar - dy * 0.007));
+
+          if (dragMode === 'pan') {
+            panCameraByPixels(dx, dy);
+          } else {
+            camAzimuth -= dx * 0.008;
+            camPolar = clamp(camPolar - dy * 0.007, 0.08, 1.46);
+          }
           lastX = cx;
           lastY = cy;
         } else if (e.touches.length === 2) {
-          const dx = e.touches[0].clientX - e.touches[1].clientX;
-          const dy = e.touches[0].clientY - e.touches[1].clientY;
-          const curDist = Math.hypot(dx, dy);
-          const delta = pinchStartDist - curDist;
-          camDist = Math.max(4.5, Math.min(17.0, camDist + delta * 0.025));
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          const curDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+          const curCenterX = (t0.clientX + t1.clientX) * 0.5;
+          const curCenterY = (t0.clientY + t1.clientY) * 0.5;
+
+          // 双指捏合缩放
+          const pinchDelta = pinchStartDist - curDist;
+          camDist = clamp(camDist + pinchDelta * 0.022, 1.8, 18.0);
           pinchStartDist = curDist;
+
+          // 双指拖动自由平移
+          const panDx = curCenterX - lastTwoCenterX;
+          const panDy = curCenterY - lastTwoCenterY;
+          if (Math.abs(panDx) + Math.abs(panDy) > 0.5) {
+            panCameraByPixels(panDx, panDy);
+          }
+          lastTwoCenterX = curCenterX;
+          lastTwoCenterY = curCenterY;
         }
       }, { passive: false });
 
-      canvas.addEventListener('touchend', (e) => {
+      canvas.addEventListener('touchend', () => {
         if (isDragging && movedDist < 12) {
           tryPickFloor(startX, startY);
         }
         isDragging = false;
       });
 
-      // 鼠标兼容（模拟器鼠标点击拖拽同样丝滑）
+      // 鼠标交互（左键跟随模式，右键/中键随时自由平移，滚轮缩放）
       canvas.addEventListener('mousedown', (e) => {
         isDragging = true;
+        activeButton = e.button;
         startX = lastX = e.clientX;
         startY = lastY = e.clientY;
         movedDist = 0;
       });
+
       window.addEventListener('mousemove', (e) => {
         if (!isDragging) return;
         const dx = e.clientX - lastX;
         const dy = e.clientY - lastY;
         movedDist += Math.hypot(dx, dy);
-        camAzimuth -= dx * 0.008;
-        camPolar = Math.max(0.14, Math.min(1.38, camPolar - dy * 0.007));
+
+        const shouldPan = activeButton === 2 || activeButton === 1 || e.shiftKey || dragMode === 'pan';
+        if (shouldPan) {
+          panCameraByPixels(dx, dy);
+        } else {
+          camAzimuth -= dx * 0.008;
+          camPolar = clamp(camPolar - dy * 0.007, 0.08, 1.46);
+        }
         lastX = e.clientX;
         lastY = e.clientY;
       });
+
       window.addEventListener('mouseup', (e) => {
-        if (isDragging && movedDist < 8) {
+        if (isDragging && activeButton === 0 && movedDist < 8) {
           tryPickFloor(e.clientX, e.clientY);
         }
         isDragging = false;
       });
+
       canvas.addEventListener('wheel', (e) => {
-        camDist = Math.max(4.5, Math.min(17.0, camDist + e.deltaY * 0.005));
-      });
+        e.preventDefault();
+        camDist = clamp(camDist + e.deltaY * 0.005, 1.8, 18.0);
+      }, { passive: false });
 
-      window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight, false);
-      });
+      window.addEventListener('resize', syncViewportSize);
 
-      // 12. 60FPS 动画与物理微动主循环
+      // 12. 60FPS 动画与相机主循环
       const clock = new THREE.Clock();
       function animate() {
         requestAnimationFrame(animate);
+        syncViewportSize();
+
         const dt = Math.min(clock.getDelta(), 0.05);
         const t = clock.elapsedTime;
 
-        // 机器人位置与车头朝向平滑插值
         robotGroup.position.x += (targetRobotWorld.x - robotGroup.position.x) * Math.min(1, dt * 6.5);
         robotGroup.position.z += (targetRobotWorld.z - robotGroup.position.z) * Math.min(1, dt * 6.5);
 
@@ -866,22 +984,18 @@
         while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
         robotGroup.rotation.y += diffYaw * Math.min(1, dt * 8.0);
 
-        // 激光雷达持续高速旋转（急停时暂停）
         if (simState.robotState !== 'EMERGENCY_STOP') {
           lidarGroup.rotation.y += dt * 4.5;
         }
 
-        // 工业六轴机械臂实时周期作业动画
         armBase.rotation.y = Math.sin(t * 0.8) * 0.85;
         shoulderPivot.rotation.z = -0.35 + Math.sin(t * 1.1) * 0.28;
         elbowPivot.rotation.z = -0.95 + Math.cos(t * 1.1) * 0.32;
 
-        // 强力排风机高速旋转
         if (simState.fanOn) {
           fanBlades.rotation.x += dt * 16.0;
         }
 
-        // 告警警灯闪烁与全场红光扫描
         if (simState.alarmOn) {
           const pulse = 0.5 + 0.5 * Math.sin(t * 11.0);
           alarmBeaconMat.color.setHex(pulse > 0.45 ? 0xff2e5b : 0x550819);
@@ -893,7 +1007,6 @@
           alarmLight.intensity = 0;
         }
 
-        // 算力机柜 LED 微动闪烁
         if (Math.floor(t * 8) % 2 === 0) {
           for (let i = 0; i < rackLeds.length; i++) {
             if ((i + Math.floor(t * 5)) % 4 === 0) {
@@ -904,17 +1017,14 @@
           }
         }
 
-        // 充电桩光环呼吸
         const dockScale = 0.94 + Math.sin(t * 3.5) * 0.08;
         dockRing.scale.set(dockScale, dockScale, 1);
 
-        // 终点全息信标脉冲
         if (beaconRing.visible) {
           const bs = 0.88 + Math.sin(t * 5.0) * 0.16;
           beaconRing.scale.set(bs, bs, 1);
         }
 
-        // 3D 浓烟粒子上升与浓度动态联动
         const smokeDensity = Math.max(0, Math.min(0.75, (simState.smoke - 12) / 85));
         smokeMat.opacity = smokeDensity;
         if (smokeDensity > 0.01) {
@@ -928,13 +1038,20 @@
           smokeGeo.attributes.position.needsUpdate = true;
         }
 
-        // 相机平滑跟随与轨道定位
+        // 仅在“跟随”模式下自动锁定机器人；自由平移模式下保持用户拖拽的焦点
         if (camMode === 'follow') {
           desiredTarget.set(robotGroup.position.x, 0.35, robotGroup.position.z);
-        } else {
-          desiredTarget.set(0, 0.2, 0.1);
         }
-        camTarget.lerp(desiredTarget, Math.min(1, dt * 6.0));
+        camTarget.lerp(desiredTarget, Math.min(1, dt * 8.5));
+
+        if (panIndicatorAlpha > 0.01) {
+          panIndicatorAlpha = Math.max(0, panIndicatorAlpha - dt * 1.6);
+          panReticleMat.opacity = panIndicatorAlpha;
+          panReticle.position.set(camTarget.x, 0.035, camTarget.z);
+        } else {
+          panReticleMat.opacity = 0;
+        }
+
         camera.position.x = camTarget.x + camDist * Math.sin(camPolar) * Math.sin(camAzimuth);
         camera.position.y = camTarget.y + camDist * Math.cos(camPolar);
         camera.position.z = camTarget.z + camDist * Math.sin(camPolar) * Math.cos(camAzimuth);
