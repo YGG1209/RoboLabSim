@@ -1,5 +1,6 @@
 import { AppColors, AppMetrics } from '../common/Theme';
 import { DeviceControlTile, KpiMetricCard, WidgetHelper } from '../components/DashboardWidgets';
+import { Lab3DViewport } from '../components/Lab3DViewport';
 import { LabCanvasMap } from '../components/LabCanvasMap';
 import { MockBenchPanel } from '../components/MockBenchPanel';
 import { RuleStudioPanel } from '../components/RuleStudioPanel';
@@ -23,6 +24,7 @@ struct Index {
   private toastTimerId: number = -1;
 
   @State currentTab: number = 0;
+  @State use3DView: boolean = true;
   @State isRunning: boolean = true;
   @State simSpeed: number = 1; // 1x / 2x / 4x
   @State renderTick: number = 0;
@@ -49,7 +51,6 @@ struct Index {
   @State toastIsError: boolean = false;
 
   aboutToAppear(): void {
-    // 启动时尝试从 Preferences 本地持久化存档恢复上次现场
     let saved = StorageService.loadSnapshot();
     if (saved !== null) {
       this.engine.importSnapshot(saved);
@@ -151,6 +152,17 @@ struct Index {
     }, 2600);
   }
 
+  private handleMapCellTap(gx: number, gy: number): void {
+    let ok = this.engine.commandRobotTo(gx, gy);
+    this.persistState();
+    this.syncUiFromEngine();
+    if (ok) {
+      this.showToast(`A* 导航指令已下发 -> 坐标 (${gx}, ${gy})`, false);
+    } else {
+      this.showToast(`坐标 (${gx}, ${gy}) 为障碍物或不可达区域`, true);
+    }
+  }
+
   private getLogColor(level: LogLevel): string {
     switch (level) {
       case LogLevel.ERROR:
@@ -186,7 +198,7 @@ struct Index {
             .fontWeight(FontWeight.Bolder)
             .fontColor(AppColors.TEXT_PRIMARY)
             .letterSpacing(1)
-          Text('NEON')
+          Text(this.use3DView ? '3D TWIN' : '2D HUD')
             .fontSize(9)
             .fontWeight(FontWeight.Bold)
             .fontColor('#050A14')
@@ -267,21 +279,44 @@ struct Index {
   @Builder
   DashboardTabView() {
     Column({ space: 12 }) {
-      // 1. 2D 交互数字孪生实验室地图
-      LabCanvasMap({
-        engine: this.engine,
-        renderTick: this.renderTick,
-        onCellTap: (gx: number, gy: number) => {
-          let ok = this.engine.commandRobotTo(gx, gy);
-          this.persistState();
-          this.syncUiFromEngine();
-          if (ok) {
-            this.showToast(`A* 导航指令已下发 -> 坐标 (${gx}, ${gy})`, false);
-          } else {
-            this.showToast(`坐标 (${gx}, ${gy}) 为障碍物或不可达区域`, true);
+      // 1. 3D 真三维数字孪生视口 / 2D 态势图一键双模切换
+      if (this.use3DView) {
+        Lab3DViewport({
+          engine: this.engine,
+          renderTick: this.renderTick,
+          onCellTap: (gx: number, gy: number) => {
+            this.handleMapCellTap(gx, gy);
+          },
+          onSwitch2D: () => {
+            this.use3DView = false;
+            this.showToast('已切换至 2D 平面态势图模式', false);
           }
+        })
+      } else {
+        Column({ space: 6 }) {
+          LabCanvasMap({
+            engine: this.engine,
+            renderTick: this.renderTick,
+            onCellTap: (gx: number, gy: number) => {
+              this.handleMapCellTap(gx, gy);
+            }
+          })
+
+          Button('🧊 切换至 3D 数字孪生仿真视口（推荐在手机模拟器体验）')
+            .width('100%')
+            .height(34)
+            .fontSize(11.5)
+            .fontWeight(FontWeight.Bold)
+            .fontColor('#050A14')
+            .backgroundColor(AppColors.CYAN)
+            .borderRadius(9)
+            .onClick(() => {
+              this.use3DView = true;
+              this.showToast('已切换至 3D 数字孪生视口', false);
+            })
         }
-      })
+        .width('100%')
+      }
 
       // 2. 机器人调度指令台
       Column({ space: 8 }) {
@@ -410,7 +445,7 @@ struct Index {
         renderTick: this.renderTick
       })
 
-      // 5. 智能设备手动控制矩阵（4 路联动执行器）
+      // 5. 智能设备手动控制矩阵
       Column({ space: 8 }) {
         Row() {
           Text('实验室多设备执行终端')
@@ -488,7 +523,6 @@ struct Index {
   @Builder
   LogsAndStorageTabView() {
     Column({ space: 12 }) {
-      // 1. Preferences 本地持久化管理卡片
       Column({ space: 10 }) {
         Row() {
           Column({ space: 2 }) {
@@ -560,7 +594,6 @@ struct Index {
       .borderRadius(AppMetrics.RADIUS_MD)
       .border({ width: 1, color: AppColors.BORDER_SUBTLE })
 
-      // 2. 实时闭环事件日志流
       Column({ space: 8 }) {
         Row() {
           Text('闭环事件与联动日志流')
@@ -646,10 +679,8 @@ struct Index {
   build() {
     Stack({ alignContent: Alignment.Top }) {
       Column() {
-        // 1. 赛博顶部 HUD 栏
         this.TopHudHeader()
 
-        // 2. 主内容滚动区
         Scroll() {
           Column() {
             if (this.currentTab === 0) {
@@ -690,7 +721,6 @@ struct Index {
         .width('100%')
         .scrollBar(BarState.Off)
 
-        // 3. 底部赛博导航栏
         Row() {
           this.TabItemButton(0, '🛰️', '态势总控')
           this.TabItemButton(1, '⚙️', '规则编排')
@@ -711,7 +741,6 @@ struct Index {
         ]
       })
 
-      // 4. 顶部悬浮赛博反馈通知条
       if (this.toastText.length > 0) {
         Row({ space: 6 }) {
           Circle()
