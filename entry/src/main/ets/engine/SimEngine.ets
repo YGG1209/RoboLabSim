@@ -21,9 +21,12 @@ import { PathFinder } from './PathFinder';
 import { RuleEngine } from './RuleEngine';
 
 /**
- * RoboLab Sim 物理闭环仿真引擎
+ * RoboLab Sim 物理闭环仿真与空地协同调度引擎
  */
 export class SimEngine {
+  static readonly UR5_PICKUP_POINT: GridPoint = new GridPoint(2, 5);
+  static readonly DRONE_DROPOFF_POINT: GridPoint = new GridPoint(3, 3);
+
   telemetry: EnvTelemetry = new EnvTelemetry();
   devices: DeviceItem[] = [];
   robot: RobotModel = new RobotModel();
@@ -31,6 +34,12 @@ export class SimEngine {
   logs: SystemLog[] = [];
   tempHistory: number[] = [];
   smokeHistory: number[] = [];
+
+  // 空地协同配送状态机: IDLE | TO_UR5 | UR5_LOADING | TO_DRONE | DRONE_DELIVERING
+  missionPhase: string = 'IDLE';
+  missionTargetCabinet: number = 0; // 0 -> 1号防爆柜(7,3), 1 -> 2号防爆柜(7,4)
+  missionAutoLoop: boolean = true;
+  deliveredCount: number = 0;
 
   private logSeq: number = 1;
   private ruleSeq: number = 100;
@@ -64,6 +73,11 @@ export class SimEngine {
     this.robot.state = RobotState.PATROLLING;
     this.robot.patrolIndex = 1;
     this.robot.path = PathFinder.findPath(new GridPoint(1, 1), PathFinder.PATROL_WAYPOINTS[1]);
+
+    this.missionPhase = 'IDLE';
+    this.missionTargetCabinet = 0;
+    this.missionAutoLoop = true;
+    this.deliveredCount = 0;
 
     this.rules = [
       new AutomationRule(
@@ -106,7 +120,7 @@ export class SimEngine {
     this.tempHistory = [24.2, 24.4, 24.5, 24.7, 24.8, 25.0, 25.1, 25.2];
     this.smokeHistory = [4.0, 4.2, 4.5, 4.3, 4.8, 5.1, 4.9, 5.0];
     this.logs = [];
-    this.appendLog(LogLevel.SUCCESS, '系统内核', 'RoboLab Sim 闭环仿真内核启动就绪，A* 导航与规则引擎在线。');
+    this.appendLog(LogLevel.SUCCESS, '系统内核', 'RoboLab Sim 闭环仿真内核启动就绪，UR5/AMR/无人机协同调度在线。');
   }
 
   private formatNow(): string {
@@ -154,7 +168,7 @@ export class SimEngine {
   }
 
   getTotalPowerWatt(): number {
-    let total = 120; // 实验室基础待机与算力柜功耗
+    let total = 120;
     for (let i = 0; i < this.devices.length; i++) {
       if (this.devices[i].isOn) {
         total += this.devices[i].powerWatt;
@@ -162,6 +176,11 @@ export class SimEngine {
     }
     if (this.robot.state === RobotState.CHARGING) {
       total += 240;
+    }
+    if (this.missionPhase === 'UR5_LOADING') {
+      total += 320;
+    } else if (this.missionPhase === 'DRONE_DELIVERING') {
+      total += 180;
     }
     return total;
   }
@@ -192,8 +211,109 @@ export class SimEngine {
     return true;
   }
 
+  private routeRobotForMission(target: GridPoint): boolean {
+    if (this.robot.x === target.x && this.robot.y === target.y) {
+      this.robot.targetX = target.x;
+      this.robot.targetY = target.y;
+      this.robot.path = [];
+      this.robot.state = RobotState.IDLE;
+      return true;
+    }
+    let path = PathFinder.findPath(new GridPoint(this.robot.x, this.robot.y), target);
+    if (path.length === 0) {
+      return false;
+    }
+    this.robot.targetX = target.x;
+    this.robot.targetY = target.y;
+    this.robot.path = path;
+    this.robot.state = RobotState.NAVIGATING;
+    return true;
+  }
+
   /**
-   * 指挥机器人使用 A* 避障算法前往目标网格
+   * 启动空地协同闭环配送：AMR 前往 UR5 工位 -> 机械臂抓取装车 -> AMR 运抵无人机桌 -> 无人机空投进柜
+   */
+  startCoopMission(autoLoop: boolean = true): boolean {
+    if (this.robot.battery <= 12) {
+      this.appendLog(LogLevel.WARN, '协同调度', '机器人电量不足，请先充电后再启动空地协同配送。');
+      return false;
+    }
+    if (this.robot.state === RobotState.EMERGENCY_STOP) {
+      this.appendLog(LogLevel.WARN, '协同调度', '机器人处于紧急制动状态，已拒绝协同任务。');
+      return false;
+    }
+    this.missionAutoLoop = autoLoop;
+    let pickup = SimEngine.UR5_PICKUP_POINT;
+    if (this.robot.x === pickup.x && this.robot.y === pickup.y) {
+      this.robot.path = [];
+      this.robot.state = RobotState.IDLE;
+      this.missionPhase = 'UR5_LOADING';
+      this.appendLog(LogLevel.SUCCESS, '协同调度', 'AMR 已在 UR5 工位 (2,5)，立即触发 UR5 抓取装车。');
+      return true;
+    }
+    let ok = this.routeRobotForMission(pickup);
+    if (ok) {
+      this.missionPhase = 'TO_UR5';
+      this.appendLog(LogLevel.SUCCESS, '协同调度', '启动空地协同配送：AMR 前往 UR5 机械臂工位 (2,5)。');
+      return true;
+    }
+    return false;
+  }
+
+  stopCoopMission(): void {
+    if (this.missionPhase !== 'IDLE') {
+      this.missionPhase = 'IDLE';
+      this.missionAutoLoop = false;
+      this.appendLog(LogLevel.INFO, '协同调度', '已停止空地协同配送循环。');
+    }
+  }
+
+  toggleCoopMission(): boolean {
+    if (this.missionPhase === 'IDLE') {
+      return this.startCoopMission(true);
+    } else {
+      this.stopCoopMission();
+      this.commandRobotStartPatrol('协同调度');
+      return false;
+    }
+  }
+
+  /**
+   * 由 3D 场景完成 UR5 装车或无人机空投后回调推进下一阶段
+   */
+  advanceMissionFrom3D(completedPhase: string): void {
+    if (completedPhase === 'UR5_LOADING' && this.missionPhase === 'UR5_LOADING') {
+      let dropoff = SimEngine.DRONE_DROPOFF_POINT;
+      this.appendLog(LogLevel.SUCCESS, 'UR5 机械臂', '样品箱已抓取并放置至 AMR 货斗，出发前往无人机转运台 (3,3)。');
+      if (this.robot.x === dropoff.x && this.robot.y === dropoff.y) {
+        this.robot.path = [];
+        this.robot.state = RobotState.IDLE;
+        this.missionPhase = 'DRONE_DELIVERING';
+      } else {
+        this.routeRobotForMission(dropoff);
+        this.missionPhase = 'TO_DRONE';
+      }
+    } else if (completedPhase === 'DRONE_DELIVERING' && this.missionPhase === 'DRONE_DELIVERING') {
+      this.deliveredCount += 1;
+      let cabName = this.missionTargetCabinet === 0 ? '1号防爆柜(7,3)' : '2号防爆柜(7,4)';
+      this.appendLog(
+        LogLevel.SUCCESS,
+        '无人机配送',
+        `样品箱已精准空投存入${cabName}（累计完成 ${this.deliveredCount} 单）`
+      );
+      this.missionTargetCabinet = (this.missionTargetCabinet + 1) % 2;
+
+      if (this.missionAutoLoop && this.robot.battery > 22 && this.robot.state !== RobotState.EMERGENCY_STOP) {
+        this.startCoopMission(true);
+      } else {
+        this.missionPhase = 'IDLE';
+        this.commandRobotStartPatrol('协同调度');
+      }
+    }
+  }
+
+  /**
+   * 指挥机器人使用 A* 避障算法前往目标网格（手动控制优先，自动退出当前协同任务）
    */
   commandRobotTo(targetX: number, targetY: number): boolean {
     if (!PathFinder.isWalkable(targetX, targetY)) {
@@ -204,6 +324,7 @@ export class SimEngine {
       this.appendLog(LogLevel.ERROR, 'A* 导航', '机器人电量耗尽，无法响应移动指令。');
       return false;
     }
+    this.missionPhase = 'IDLE';
     if (this.robot.x === targetX && this.robot.y === targetY) {
       return true;
     }
@@ -221,6 +342,7 @@ export class SimEngine {
   }
 
   commandRobotReturnDock(source: string): void {
+    this.missionPhase = 'IDLE';
     if (this.robot.state === RobotState.CHARGING) {
       return;
     }
@@ -243,6 +365,7 @@ export class SimEngine {
   }
 
   commandRobotStartPatrol(source: string): void {
+    this.missionPhase = 'IDLE';
     if (this.robot.battery <= 5) {
       this.appendLog(LogLevel.WARN, source, '电量过低（≤5%），禁止启动巡检，请先充电。');
       return;
@@ -259,6 +382,7 @@ export class SimEngine {
   }
 
   commandRobotEmergencyStop(source: string): void {
+    this.missionPhase = 'IDLE';
     if (this.robot.state === RobotState.EMERGENCY_STOP) {
       return;
     }
@@ -267,9 +391,6 @@ export class SimEngine {
     this.appendLog(LogLevel.ERROR, source, '执行机器人紧急制动（E-STOP），所有运动已锁定。');
   }
 
-  /**
-   * 新增规则（自动经过冲突与死循环检测）
-   */
   addRule(rule: AutomationRule): ConflictReport {
     let report = RuleEngine.detectConflicts(rule, this.rules);
     if (report.hasConflict) {
@@ -285,9 +406,6 @@ export class SimEngine {
     return report;
   }
 
-  /**
-   * 启停规则（重新启用时也会触发冲突检测）
-   */
   toggleRule(ruleId: string): ConflictReport {
     for (let i = 0; i < this.rules.length; i++) {
       if (this.rules[i].id === ruleId) {
@@ -325,19 +443,14 @@ export class SimEngine {
     return false;
   }
 
-  /**
-   * 执行单个仿真时间步：物理演化 -> 机器人运动 -> 联动规则闭环
-   */
   step(): void {
     this.telemetry.tickCount += 1;
 
-    // 1. 环境物理模型演化
     if (this.telemetry.sensorOnline) {
       let acOn = this.isDeviceOn(DeviceType.AC);
       let fanOn = this.isDeviceOn(DeviceType.EXHAUST_FAN);
       let lightOn = this.isDeviceOn(DeviceType.LIGHT);
 
-      // 温度：算力设备自然产热 + 空调制冷 + 排风辅助散热
       let tempDelta = 0.28 + (this.telemetry.temperature < 26.5 ? 0.12 : 0.0);
       if (acOn) {
         tempDelta -= 1.05;
@@ -347,30 +460,23 @@ export class SimEngine {
       }
       this.telemetry.temperature = this.round1(this.clamp(this.telemetry.temperature + tempDelta, 12.0, 65.0));
 
-      // 烟雾：自然微弱消散 + 强力排风快速抽排
       let smokeDelta = -0.35;
       if (fanOn) {
         smokeDelta -= 4.8;
       }
       this.telemetry.smoke = this.round1(this.clamp(this.telemetry.smoke + smokeDelta, 2.0, 120.0));
 
-      // 湿度：空调除湿，停机缓慢回升
       let humDelta = acOn ? -0.55 : (this.telemetry.humidity < 52 ? 0.25 : -0.1);
       this.telemetry.humidity = this.round1(this.clamp(this.telemetry.humidity + humDelta, 20.0, 90.0));
 
-      // 光照强度平滑逼近目标值
       let targetLux = lightOn ? 680.0 : 120.0;
       let luxDiff = targetLux - this.telemetry.lightLux;
       this.telemetry.lightLux = this.round1(this.telemetry.lightLux + luxDiff * 0.35);
     }
 
-    // 2. 机器人状态机与 A* 步进移动
     this.stepRobot();
-
-    // 3. 自动化规则引擎闭环求值与执行
     this.stepRules();
 
-    // 4. 更新波形图历史队列（保留最近 20 个采样点）
     this.tempHistory.push(this.telemetry.temperature);
     if (this.tempHistory.length > 20) {
       this.tempHistory.shift();
@@ -386,7 +492,11 @@ export class SimEngine {
       this.robot.battery = this.round1(this.clamp(this.robot.battery + 6.5, 0, 100));
       if (this.robot.battery >= 98) {
         this.robot.battery = 100;
-        this.commandRobotStartPatrol('能源管理');
+        if (this.missionAutoLoop) {
+          this.startCoopMission(true);
+        } else {
+          this.commandRobotStartPatrol('能源管理');
+        }
       }
       return;
     }
@@ -397,11 +507,10 @@ export class SimEngine {
     }
 
     if (this.robot.state === RobotState.IDLE) {
-      this.robot.battery = this.round1(this.clamp(this.robot.battery - 0.15, 0, 100));
+      this.robot.battery = this.round1(this.clamp(this.robot.battery - 0.12, 0, 100));
       return;
     }
 
-    // 运动中状态（PATROLLING / NAVIGATING / RETURNING）
     if (this.robot.battery <= 0.5) {
       this.robot.battery = 0;
       this.commandRobotEmergencyStop('能源保护');
@@ -414,10 +523,9 @@ export class SimEngine {
         this.robot.x = nextStep.x;
         this.robot.y = nextStep.y;
       }
-      this.robot.battery = this.round1(this.clamp(this.robot.battery - 0.9, 0, 100));
+      this.robot.battery = this.round1(this.clamp(this.robot.battery - 0.7, 0, 100));
     }
 
-    // 抵达目的地后的状态转移
     if (this.robot.path.length === 0) {
       if (this.robot.state === RobotState.RETURNING) {
         if (this.robot.x === PathFinder.DOCK_POINT.x && this.robot.y === PathFinder.DOCK_POINT.y) {
@@ -428,7 +536,18 @@ export class SimEngine {
         }
       } else if (this.robot.state === RobotState.NAVIGATING) {
         this.robot.state = RobotState.IDLE;
-        this.appendLog(LogLevel.SUCCESS, 'A* 导航', `机器人已抵达指定坐标 (${this.robot.x}, ${this.robot.y})。`);
+        let pickup = SimEngine.UR5_PICKUP_POINT;
+        let dropoff = SimEngine.DRONE_DROPOFF_POINT;
+
+        if (this.missionPhase === 'TO_UR5' && this.robot.x === pickup.x && this.robot.y === pickup.y) {
+          this.missionPhase = 'UR5_LOADING';
+          this.appendLog(LogLevel.INFO, '协同调度', 'AMR 抵达 UR5 工位 (2,5)，机械臂开始逆运动学抓取装车。');
+        } else if (this.missionPhase === 'TO_DRONE' && this.robot.x === dropoff.x && this.robot.y === dropoff.y) {
+          this.missionPhase = 'DRONE_DELIVERING';
+          this.appendLog(LogLevel.INFO, '协同调度', 'AMR 抵达无人机转运台 (3,3)，四旋翼无人机起飞取货。');
+        } else {
+          this.appendLog(LogLevel.SUCCESS, 'A* 导航', `机器人已抵达指定坐标 (${this.robot.x}, ${this.robot.y})。`);
+        }
       } else if (this.robot.state === RobotState.PATROLLING) {
         this.robot.patrolIndex = (this.robot.patrolIndex + 1) % PathFinder.PATROL_WAYPOINTS.length;
         let nextWp = PathFinder.PATROL_WAYPOINTS[this.robot.patrolIndex];
@@ -503,9 +622,6 @@ export class SimEngine {
     }
   }
 
-  /**
-   * 故障与工况注入（供 Mock 测试台与演示录屏使用）
-   */
   injectScenario(scenarioCode: string): string {
     if (scenarioCode === 'HIGH_TEMP') {
       this.telemetry.sensorOnline = true;
@@ -536,16 +652,13 @@ export class SimEngine {
       this.setDeviceState(DeviceType.ALARM_SIREN, false, '故障恢复');
       this.setDeviceState(DeviceType.EXHAUST_FAN, false, '故障恢复');
       this.robot.battery = 85.0;
-      this.commandRobotStartPatrol('故障恢复');
-      this.appendLog(LogLevel.SUCCESS, 'Mock 注入', '所有传感器与告警已恢复至标准安全工况。');
-      return '已一键恢复标准安全工况';
+      this.startCoopMission(true);
+      this.appendLog(LogLevel.SUCCESS, 'Mock 注入', '所有传感器与告警已恢复，重启空地协同配送。');
+      return '已一键恢复安全工况并重启协同配送';
     }
     return '未知工况代码';
   }
 
-  /**
-   * 导出当前系统快照（用于本地数据持久化）
-   */
   exportSnapshot(): SimSnapshot {
     let snap = new SimSnapshot();
     snap.telemetry = this.telemetry.clone();
@@ -577,9 +690,6 @@ export class SimEngine {
     return snap;
   }
 
-  /**
-   * 从持久化快照恢复现场
-   */
   importSnapshot(snap: SimSnapshot): void {
     if (snap.telemetry !== undefined && snap.telemetry !== null) {
       let t = new EnvTelemetry();

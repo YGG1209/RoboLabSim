@@ -19,22 +19,31 @@ interface Lab3DStatePayload {
   fanOn: boolean;
   lightOn: boolean;
   alarmOn: boolean;
+  missionPhase: string;
+  missionTargetCabinet: number;
+  deliveredCount: number;
   path: Lab3DPointPayload[];
 }
 
 /**
- * 提供给 3D WebGL 页面的 JSBridge 对象
+ * 提供给 3D WebGL 页面的双向 JSBridge
  */
 class Lab3DBridge {
   private onTapHandler: (gx: number, gy: number) => void;
   private onReadyHandler: () => void;
+  private onMissionDoneHandler: (phase: string) => void;
+  private onToggleMissionHandler: () => void;
 
   constructor(
     onTapHandler: (gx: number, gy: number) => void,
-    onReadyHandler: () => void
+    onReadyHandler: () => void,
+    onMissionDoneHandler: (phase: string) => void,
+    onToggleMissionHandler: () => void
   ) {
     this.onTapHandler = onTapHandler;
     this.onReadyHandler = onReadyHandler;
+    this.onMissionDoneHandler = onMissionDoneHandler;
+    this.onToggleMissionHandler = onToggleMissionHandler;
   }
 
   onCellTap(gx: number, gy: number): void {
@@ -44,19 +53,30 @@ class Lab3DBridge {
   onSceneReady(): void {
     this.onReadyHandler();
   }
+
+  onMissionStepDone(phase: string): void {
+    this.onMissionDoneHandler(phase);
+  }
+
+  onToggleMission(): void {
+    this.onToggleMissionHandler();
+  }
 }
 
 /**
- * 工业级离线 Three.js 3D 数字孪生实验室视口组件（支持横屏全屏与自由漫游）
+ * 写实风离线 Three.js 3D 数字孪生视口（UR5 + AMR + 无人机空地协同）
  */
 @Component
 export struct Lab3DViewport {
+  private static hasAutoStarted: boolean = false;
+
   engine: SimEngine | null = null;
   @Prop @Watch('onRenderTickChange') renderTick: number = 0;
   @Prop isFullscreen: boolean = false;
   onCellTap: (gx: number, gy: number) => void = () => {};
   onSwitch2D: () => void = () => {};
   onToggleFullscreen: () => void = () => {};
+  onEngineUpdated: () => void = () => {};
 
   private webController: webview.WebviewController = new webview.WebviewController();
   private isWebReady: boolean = false;
@@ -66,7 +86,26 @@ export struct Lab3DViewport {
     },
     () => {
       this.isWebReady = true;
+      if (!Lab3DViewport.hasAutoStarted && this.engine !== null && this.engine.missionPhase === 'IDLE') {
+        Lab3DViewport.hasAutoStarted = true;
+        this.engine.startCoopMission(true);
+        this.onEngineUpdated();
+      }
       this.pushStateTo3D();
+    },
+    (phase: string) => {
+      if (this.engine !== null) {
+        this.engine.advanceMissionFrom3D(phase);
+        this.onEngineUpdated();
+        this.pushStateTo3D();
+      }
+    },
+    () => {
+      if (this.engine !== null) {
+        this.engine.toggleCoopMission();
+        this.onEngineUpdated();
+        this.pushStateTo3D();
+      }
     }
   );
 
@@ -111,6 +150,9 @@ export struct Lab3DViewport {
       fanOn: this.engine.isDeviceOn(DeviceType.EXHAUST_FAN),
       lightOn: this.engine.isDeviceOn(DeviceType.LIGHT),
       alarmOn: this.engine.isDeviceOn(DeviceType.ALARM_SIREN),
+      missionPhase: this.engine.missionPhase,
+      missionTargetCabinet: this.engine.missionTargetCabinet,
+      deliveredCount: this.engine.deliveredCount,
       path: pathList
     };
     let jsonStr = JSON.stringify(payload);
@@ -124,19 +166,18 @@ export struct Lab3DViewport {
 
   build() {
     if (this.isFullscreen) {
-      // 横屏全屏沉浸式 3D 视口
       Stack({ alignContent: Alignment.TopEnd }) {
         Web({ src: $rawfile('lab3d.html'), controller: this.webController })
           .width('100%')
           .height('100%')
-          .backgroundColor('#050B16')
+          .backgroundColor('#141B26')
           .javaScriptAccess(true)
           .domStorageAccess(true)
           .fileAccess(true)
           .javaScriptProxy({
             object: this.bridge,
             name: 'roboBridge',
-            methodList: ['onCellTap', 'onSceneReady'],
+            methodList: ['onCellTap', 'onSceneReady', 'onMissionStepDone', 'onToggleMission'],
             controller: this.webController
           })
           .onPageEnd(() => {
@@ -144,7 +185,6 @@ export struct Lab3DViewport {
             this.pushStateTo3D();
           })
 
-        // 右上角全屏悬浮控制条
         Row({ space: 8 }) {
           if (this.engine !== null) {
             Row({ space: 6 }) {
@@ -152,7 +192,7 @@ export struct Lab3DViewport {
                 .width(7)
                 .height(7)
                 .fill(this.getRobotAccentColor(this.engine.robot.state))
-              Text(`${ModelLabels.getRobotStateName(this.engine.robot.state)} · 电量 ${this.engine.robot.battery.toFixed(0)}%`)
+              Text(`${ModelLabels.getRobotStateName(this.engine.robot.state)} · 已送 ${this.engine.deliveredCount} 单`)
                 .fontSize(11)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(AppColors.TEXT_PRIMARY)
@@ -178,9 +218,8 @@ export struct Lab3DViewport {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor('#050B16')
+      .backgroundColor('#141B26')
     } else {
-      // 竖屏主界面内嵌 3D 视口卡片
       Column({ space: 8 }) {
         Row() {
           Row({ space: 6 }) {
@@ -190,7 +229,7 @@ export struct Lab3DViewport {
               .fill(this.engine !== null && this.engine.isDeviceOn(DeviceType.ALARM_SIREN)
                 ? AppColors.CRIMSON
                 : AppColors.CYAN)
-            Text('3D 实验室数字孪生')
+            Text('3D 写实实验室仿真')
               .fontSize(13)
               .fontWeight(FontWeight.Bold)
               .fontColor(AppColors.TEXT_PRIMARY)
@@ -227,16 +266,16 @@ export struct Lab3DViewport {
 
         Web({ src: $rawfile('lab3d.html'), controller: this.webController })
           .width('100%')
-          .height(275)
+          .height(285)
           .borderRadius(12)
-          .backgroundColor('#050B16')
+          .backgroundColor('#141B26')
           .javaScriptAccess(true)
           .domStorageAccess(true)
           .fileAccess(true)
           .javaScriptProxy({
             object: this.bridge,
             name: 'roboBridge',
-            methodList: ['onCellTap', 'onSceneReady'],
+            methodList: ['onCellTap', 'onSceneReady', 'onMissionStepDone', 'onToggleMission'],
             controller: this.webController
           })
           .onPageEnd(() => {

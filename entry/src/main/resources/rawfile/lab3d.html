@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>RoboLab 3D Digital Twin</title>
+    <title>RoboLab Realistic 3D Digital Twin</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
         html, body {
           width: 100%;
           height: 100%;
           overflow: hidden;
-          background: #050a14;
+          background: #141b26;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
         #viewport {
@@ -24,23 +24,40 @@
           top: 10px;
           left: 10px;
           display: flex;
+          flex-direction: column;
+          gap: 5px;
+          z-index: 10;
+          pointer-events: none;
+        }
+        .hud-pill {
+          display: inline-flex;
           align-items: center;
           gap: 6px;
           padding: 5px 9px;
-          background: rgba(8, 18, 36, 0.8);
-          border: 1px solid rgba(0, 240, 255, 0.35);
+          background: rgba(15, 23, 36, 0.84);
+          border: 1px solid rgba(148, 163, 184, 0.32);
           border-radius: 8px;
-          color: #e2e8f0;
+          color: #f1f5f9;
           font-size: 10.5px;
-          pointer-events: none;
-          backdrop-filter: blur(4px);
+          backdrop-filter: blur(5px);
+          width: fit-content;
         }
         .hud-dot {
-          width: 6px;
-          height: 6px;
+          width: 7px;
+          height: 7px;
           border-radius: 50%;
-          background: #00f0ff;
-          box-shadow: 0 0 8px #00f0ff;
+          background: #22c55e;
+          box-shadow: 0 0 6px #22c55e;
+        }
+        .mission-badge {
+          padding: 4px 9px;
+          border-radius: 7px;
+          background: rgba(14, 116, 144, 0.88);
+          border: 1px solid rgba(56, 189, 248, 0.55);
+          color: #f8fafc;
+          font-size: 10px;
+          font-weight: 600;
+          width: fit-content;
         }
         .ctrl-bar-left {
           position: fixed;
@@ -55,8 +72,8 @@
           display: flex;
           gap: 4px;
           padding: 3px;
-          background: rgba(8, 18, 36, 0.85);
-          border: 1px solid rgba(56, 189, 248, 0.32);
+          background: rgba(15, 23, 36, 0.86);
+          border: 1px solid rgba(148, 163, 184, 0.32);
           border-radius: 9px;
           width: fit-content;
         }
@@ -64,21 +81,34 @@
           padding: 4px 9px;
           font-size: 10.5px;
           font-weight: 600;
-          color: #94a3b8;
+          color: #cbd5e1;
           background: transparent;
           border: none;
           border-radius: 6px;
           cursor: pointer;
         }
         .mode-btn.active {
-          color: #050a14;
-          background: #00f0ff;
+          color: #0f172a;
+          background: #38bdf8;
+        }
+        .mission-btn {
+          padding: 4px 9px;
+          font-size: 10.5px;
+          font-weight: 700;
+          color: #f8fafc;
+          background: #0284c7;
+          border: none;
+          border-radius: 6px;
+          cursor: pointer;
+        }
+        .mission-btn.running {
+          background: #16a34a;
         }
         .hint-bottom {
           padding: 3px 7px;
           border-radius: 6px;
-          background: rgba(5, 10, 20, 0.72);
-          color: #94a3b8;
+          background: rgba(15, 23, 36, 0.74);
+          color: #cbd5e1;
           font-size: 9.5px;
           pointer-events: none;
         }
@@ -94,23 +124,23 @@
           padding: 5px 9px;
           font-size: 10.5px;
           font-weight: 600;
-          color: #cbd5e1;
-          background: rgba(11, 22, 44, 0.86);
-          border: 1px solid rgba(56, 189, 248, 0.35);
+          color: #e2e8f0;
+          background: rgba(15, 23, 36, 0.86);
+          border: 1px solid rgba(148, 163, 184, 0.35);
           border-radius: 7px;
           cursor: pointer;
         }
         .cam-btn.active {
-          color: #050a14;
-          background: #00f0ff;
-          border-color: #00f0ff;
+          color: #0f172a;
+          background: #38bdf8;
+          border-color: #38bdf8;
         }
         #err-box {
           display: none;
           position: fixed;
           inset: 0;
-          background: #060e1d;
-          color: #ff2e5b;
+          background: #141b26;
+          color: #f87171;
           align-items: center;
           justify-content: center;
           text-align: center;
@@ -124,14 +154,18 @@
 <canvas id="viewport"></canvas>
 
 <div class="hud-top-left">
-    <span class="hud-dot" id="hudDot"></span>
-    <span id="hudText">ISAAC-STYLE 3D VIEWPORT · 60FPS</span>
+    <div class="hud-pill">
+        <span class="hud-dot" id="hudDot"></span>
+        <span id="hudText">写实科研实验室 · UR5 + AMR + 无人机</span>
+    </div>
+    <div class="mission-badge" id="missionText">协同状态：就绪</div>
 </div>
 
 <div class="ctrl-bar-left">
     <div class="mode-group">
         <button class="mode-btn active" id="btnOrbit" onclick="setDragMode('orbit')">🔄 旋转</button>
         <button class="mode-btn" id="btnPan" onclick="setDragMode('pan')">✋ 平移</button>
+        <button class="mission-btn" id="btnMission" onclick="toggleMission()">🚀 协同配送</button>
     </div>
     <div class="hint-bottom" id="hintBar">拖动旋转 · 右键/双指平移缩放 · 轻点地面寻路</div>
 </div>
@@ -160,19 +194,18 @@
       function gridToWorld(gx, gy) {
         return { x: gx - 4.5, z: gy - 3.0 };
       }
-
       function worldToGrid(wx, wz) {
-        return {
-          gx: Math.floor(wx + 5.0),
-          gy: Math.floor(wz + 3.5)
-        };
+        return { gx: Math.floor(wx + 5.0), gy: Math.floor(wz + 3.5) };
       }
-
       function clamp(val, min, max) {
         return Math.max(min, Math.min(max, val));
       }
+      function easeInOut(t) {
+        t = clamp(t, 0, 1);
+        return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      }
 
-      // 1. 渲染器与 ACES 电影级色调映射
+      // 1. 写实 PBR 渲染器配置
       const canvas = document.getElementById('viewport');
       const renderer = new THREE.WebGLRenderer({
         canvas: canvas,
@@ -183,19 +216,20 @@
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.18;
+      renderer.toneMappingExposure = 1.08;
+      renderer.outputEncoding = THREE.sRGBEncoding;
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x050b16);
-      scene.fog = new THREE.FogExp2(0x050b16, 0.032);
+      scene.background = new THREE.Color(0x18202c);
+      scene.fog = new THREE.FogExp2(0x18202c, 0.018);
 
-      const camera = new THREE.PerspectiveCamera(44, 1.5, 0.1, 80);
+      const camera = new THREE.PerspectiveCamera(42, 1.5, 0.1, 80);
 
       let lastW = 0;
       let lastH = 0;
       function syncViewportSize() {
         const w = window.innerWidth || canvas.clientWidth || 360;
-        const h = window.innerHeight || canvas.clientHeight || 275;
+        const h = window.innerHeight || canvas.clientHeight || 285;
         if (w > 0 && h > 0 && (w !== lastW || h !== lastH)) {
           lastW = w;
           lastH = h;
@@ -207,13 +241,13 @@
       syncViewportSize();
 
       // 相机轨道与自由平移状态
-      let camMode = 'iso'; // 'iso' | 'follow' | 'top' | 'free'
-      let dragMode = 'orbit'; // 'orbit' | 'pan'
-      let camAzimuth = 0.62;
+      let camMode = 'iso';
+      let dragMode = 'orbit';
+      let camAzimuth = 0.58;
       let camPolar = 0.88;
-      let camDist = 11.4;
-      const camTarget = new THREE.Vector3(0, 0.25, 0.1);
-      const desiredTarget = new THREE.Vector3(0, 0.25, 0.1);
+      let camDist = 11.2;
+      const camTarget = new THREE.Vector3(0, 0.35, 0.15);
+      const desiredTarget = new THREE.Vector3(0, 0.35, 0.15);
 
       function updateCamButtons() {
         document.getElementById('btnIso').className = 'cam-btn' + (camMode === 'iso' ? ' active' : '');
@@ -234,33 +268,38 @@
         camMode = mode;
         updateCamButtons();
         if (mode === 'iso') {
-          camAzimuth = 0.62;
+          camAzimuth = 0.58;
           camPolar = 0.88;
-          camDist = 11.4;
-          desiredTarget.set(0, 0.25, 0.1);
+          camDist = 11.2;
+          desiredTarget.set(0, 0.35, 0.15);
         } else if (mode === 'follow') {
-          camPolar = 0.92;
-          camDist = 5.2;
+          camPolar = 0.94;
+          camDist = 5.0;
         } else if (mode === 'top') {
           camAzimuth = 0.0;
           camPolar = 0.12;
-          camDist = 11.8;
+          camDist = 11.6;
           desiredTarget.set(0, 0.2, 0.0);
         }
       };
 
-      // 平移焦点的地面辅助准星（拖拽平移时短暂显示）
+      window.toggleMission = function () {
+        if (window.roboBridge && typeof window.roboBridge.onToggleMission === 'function') {
+          window.roboBridge.onToggleMission();
+        }
+      };
+
       let panIndicatorAlpha = 0;
       const panReticleMat = new THREE.MeshBasicMaterial({
-        color: 0x00f0ff,
+        color: 0x0284c7,
         side: THREE.DoubleSide,
         transparent: true,
         opacity: 0,
         depthWrite: false
       });
-      const panReticle = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.23, 28), panReticleMat);
+      const panReticle = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.2, 28), panReticleMat);
       panReticle.rotation.x = -Math.PI / 2;
-      panReticle.position.y = 0.035;
+      panReticle.position.y = 0.025;
       scene.add(panReticle);
 
       function panCameraByPixels(dx, dy) {
@@ -274,55 +313,61 @@
         const fwdX = -Math.sin(camAzimuth);
         const fwdZ = -Math.cos(camAzimuth);
 
-        desiredTarget.x += (-rightX * dx + fwdX * dy) * panScale;
-        desiredTarget.z += (-rightZ * dx + fwdZ * dy) * panScale;
-        desiredTarget.x = clamp(desiredTarget.x, -5.4, 5.4);
-        desiredTarget.z = clamp(desiredTarget.z, -4.0, 4.0);
-        panIndicatorAlpha = 0.85;
+        desiredTarget.x = clamp(desiredTarget.x + (-rightX * dx + fwdX * dy) * panScale, -5.2, 5.2);
+        desiredTarget.z = clamp(desiredTarget.z + (-rightZ * dx + fwdZ * dy) * panScale, -3.8, 3.8);
+        panIndicatorAlpha = 0.8;
       }
 
-      // 2. 工业实验室 PBR 光照系统
-      const hemiLight = new THREE.HemisphereLight(0x88ccff, 0x0b1526, 0.72);
+      // 2. 写实洁净室多光源照明系统
+      const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x64748b, 0.95);
       scene.add(hemiLight);
 
-      const keyLight = new THREE.DirectionalLight(0xeef6ff, 1.35);
-      keyLight.position.set(5, 11, 6);
+      const keyLight = new THREE.DirectionalLight(0xfffcf5, 1.32);
+      keyLight.position.set(5.5, 12.0, 6.5);
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.width = 1024;
       keyLight.shadow.mapSize.height = 1024;
       keyLight.shadow.camera.near = 1;
-      keyLight.shadow.camera.far = 28;
-      keyLight.shadow.camera.left = -8;
-      keyLight.shadow.camera.right = 8;
-      keyLight.shadow.camera.top = 7;
-      keyLight.shadow.camera.bottom = -7;
-      keyLight.shadow.bias = -0.0008;
+      keyLight.shadow.camera.far = 30;
+      keyLight.shadow.camera.left = -8.5;
+      keyLight.shadow.camera.right = 8.5;
+      keyLight.shadow.camera.top = 7.5;
+      keyLight.shadow.camera.bottom = -7.5;
+      keyLight.shadow.bias = -0.0007;
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0x00d8ff, 0.48);
-      rimLight.position.set(-7, 5, -6);
-      scene.add(rimLight);
+      const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
+      fillLight.position.set(-7.0, 6.0, -5.0);
+      scene.add(fillLight);
 
-      // 3. 程序化高精度实验室网格地板纹理
-      function createFloorTexture() {
+      // 3. 写实环氧树脂实验室地坪（含黄黑安全区标线与工位编号）
+      function createRealisticFloorTexture() {
         const c = document.createElement('canvas');
-        c.width = 1024;
-        c.height = 716;
+        c.width = 1280;
+        c.height = 896;
         const g = c.getContext('2d');
-        g.fillStyle = '#0c1526';
+
+        // 浅灰洁净室自流平环氧底色
+        g.fillStyle = '#c4cdd6';
         g.fillRect(0, 0, c.width, c.height);
 
         const cw = c.width / COLS;
         const ch = c.height / ROWS;
 
+        // 细微地砖色差与磨砂噪点
         for (let r = 0; r < ROWS; r++) {
           for (let col = 0; col < COLS; col++) {
-            g.fillStyle = (r + col) % 2 === 0 ? '#0e192d' : '#0b1424';
+            g.fillStyle = (r + col) % 2 === 0 ? '#c8d1da' : '#bfc8d2';
             g.fillRect(col * cw + 2, r * ch + 2, cw - 4, ch - 4);
           }
         }
+        g.fillStyle = 'rgba(255,255,255,0.08)';
+        for (let i = 0; i < 2400; i++) {
+          g.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2);
+        }
 
-        g.strokeStyle = 'rgba(0, 240, 255, 0.26)';
+        // 拼接缝隙
+        g.strokeStyle = 'rgba(71, 85, 105, 0.25)';
         g.lineWidth = 2;
         for (let col = 0; col <= COLS; col++) {
           g.beginPath();
@@ -337,267 +382,670 @@
           g.stroke();
         }
 
-        g.fillStyle = 'rgba(0, 240, 255, 0.65)';
-        for (let col = 1; col < COLS; col++) {
-          for (let r = 1; r < ROWS; r++) {
-            g.fillRect(col * cw - 4, r * ch - 1, 8, 2);
-            g.fillRect(col * cw - 1, r * ch - 4, 2, 8);
+        // 工业黄黑安全线框辅助函数
+        function drawHazardZone(gx, gy, wCells, hCells, label, borderColor) {
+          const x = gx * cw + 6;
+          const y = gy * ch + 6;
+          const w = wCells * cw - 12;
+          const h = hCells * ch - 12;
+          g.save();
+          g.strokeStyle = borderColor || '#eab308';
+          g.lineWidth = 5;
+          g.setLineDash([14, 8]);
+          g.strokeRect(x, y, w, h);
+          g.setLineDash([]);
+          if (label) {
+            g.fillStyle = 'rgba(30, 41, 59, 0.62)';
+            g.font = 'bold 16px sans-serif';
+            g.fillText(label, x + 8, y + h - 10);
           }
+          g.restore();
         }
 
-        g.strokeStyle = 'rgba(56, 189, 248, 0.7)';
-        g.lineWidth = 6;
-        g.strokeRect(3, 3, c.width - 6, c.height - 6);
+        // UR5 装货停靠位 (2,5) 绿框
+        drawHazardZone(2, 5, 1, 1, 'LOAD', '#16a34a');
+        // 无人机转运停靠位 (3,3) 蓝框
+        drawHazardZone(3, 3, 1, 1, 'UAV', '#0284c7');
+        // 充电桩安全区 (0,0)
+        drawHazardZone(0, 0, 1, 1, 'CHG', '#16a34a');
+        // UR5 工作台与无人机桌周围警戒线
+        drawHazardZone(2, 4, 2, 1, '', '#d97706');
+        drawHazardZone(2, 2, 2, 1, '', '#0284c7');
+        drawHazardZone(7, 3, 1, 2, '', '#d97706');
+
+        // 外缘工业通道边线
+        g.strokeStyle = '#64748b';
+        g.lineWidth = 8;
+        g.strokeRect(4, 4, c.width - 8, c.height - 8);
 
         const tex = new THREE.CanvasTexture(c);
         tex.anisotropy = 4;
+        tex.encoding = THREE.sRGBEncoding;
         return tex;
       }
 
-      const floorGeo = new THREE.PlaneGeometry(COLS, ROWS);
-      const floorMat = new THREE.MeshStandardMaterial({
-        map: createFloorTexture(),
-        roughness: 0.42,
-        metalness: 0.35
-      });
-      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      const floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(COLS, ROWS),
+        new THREE.MeshStandardMaterial({
+          map: createRealisticFloorTexture(),
+          roughness: 0.42,
+          metalness: 0.1
+        })
+      );
       floorMesh.rotation.x = -Math.PI / 2;
       floorMesh.receiveShadow = true;
       scene.add(floorMesh);
 
-      const baseSlab = new THREE.Mesh(
-        new THREE.BoxGeometry(COLS + 0.4, 0.24, ROWS + 0.4),
-        new THREE.MeshStandardMaterial({ color: 0x07101f, roughness: 0.7, metalness: 0.5 })
+      // 混凝土地台基座
+      const concreteSlab = new THREE.Mesh(
+        new THREE.BoxGeometry(COLS + 0.36, 0.28, ROWS + 0.36),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.1 })
       );
-      baseSlab.position.set(0, -0.13, 0);
-      scene.add(baseSlab);
+      concreteSlab.position.set(0, -0.15, 0);
+      scene.add(concreteSlab);
 
-      const wallMat = new THREE.MeshStandardMaterial({
-        color: 0x0e1d36,
-        roughness: 0.5,
-        metalness: 0.45,
-        transparent: true,
-        opacity: 0.55
-      });
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(COLS + 0.2, 1.35, 0.1), wallMat);
-      backWall.position.set(0, 0.675, -ROWS / 2 - 0.05);
+      // 洁净室建筑围墙（后墙 + 右墙 + 铝合金踢脚线 + 观察窗）
+      const wallPanelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65, metalness: 0.08 });
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.65 });
+
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(COLS + 0.2, 2.35, 0.14), wallPanelMat);
+      backWall.position.set(0, 1.175, -ROWS / 2 - 0.07);
       backWall.receiveShadow = true;
       scene.add(backWall);
 
-      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.35, ROWS + 0.2), wallMat);
-      rightWall.position.set(COLS / 2 + 0.05, 0.675, 0);
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, ROWS + 0.2), wallPanelMat);
+      rightWall.position.set(COLS / 2 + 0.07, 1.175, 0);
       rightWall.receiveShadow = true;
       scene.add(rightWall);
 
-      const wallNeonMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-      const backNeon = new THREE.Mesh(new THREE.BoxGeometry(COLS + 0.2, 0.035, 0.12), wallNeonMat);
-      backNeon.position.set(0, 1.36, -ROWS / 2 - 0.05);
-      scene.add(backNeon);
-      const rightNeon = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.035, ROWS + 0.2), wallNeonMat);
-      rightNeon.position.set(COLS / 2 + 0.05, 1.36, 0);
-      scene.add(rightNeon);
+      // 墙面踢脚线与顶部铝合金收边条
+      const backBase = new THREE.Mesh(new THREE.BoxGeometry(COLS + 0.22, 0.14, 0.16), trimMat);
+      backBase.position.set(0, 0.07, -ROWS / 2 - 0.07);
+      scene.add(backBase);
+      const rightBase = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, ROWS + 0.22), trimMat);
+      rightBase.position.set(COLS / 2 + 0.07, 0.07, 0);
+      scene.add(rightBase);
 
-      // 4. 高精度 3D 实验室固定工位
-      const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1b2942, roughness: 0.35, metalness: 0.72 });
-      const slateMetal = new THREE.MeshStandardMaterial({ color: 0x263856, roughness: 0.4, metalness: 0.6 });
-      const cyanGlowMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-      const amberGlowMat = new THREE.MeshBasicMaterial({ color: 0xffb300 });
-
-      // (A) 光学实验台 (2,2) & (3,2)
-      const optGroup = new THREE.Group();
-      const optPos = gridToWorld(2.5, 2);
-      optGroup.position.set(optPos.x, 0, optPos.z);
-      const optTop = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.12, 0.86), darkMetal);
-      optTop.position.y = 0.62;
-      optTop.castShadow = true;
-      optTop.receiveShadow = true;
-      optGroup.add(optTop);
-      [[-0.78, -0.32], [0.78, -0.32], [-0.78, 0.32], [0.78, 0.32]].forEach((p) => {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.6, 12), slateMetal);
-        leg.position.set(p[0], 0.3, p[1]);
-        leg.castShadow = true;
-        optGroup.add(leg);
-      });
-      const laserEmitter = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.18), slateMetal);
-      laserEmitter.position.set(-0.62, 0.76, 0);
-      optGroup.add(laserEmitter);
-      const laserReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.22), slateMetal);
-      laserReceiver.position.set(0.66, 0.78, 0);
-      optGroup.add(laserReceiver);
-      const laserBeam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.014, 0.014, 1.15, 8),
-        new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.9 })
+      // 后墙写实观察玻璃窗
+      const windowFrame = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.05, 0.18), trimMat);
+      windowFrame.position.set(-1.2, 1.38, -ROWS / 2 - 0.07);
+      scene.add(windowFrame);
+      const windowGlass = new THREE.Mesh(
+        new THREE.BoxGeometry(3.42, 0.88, 0.2),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.1, metalness: 0.85 })
       );
-      laserBeam.rotation.z = Math.PI / 2;
-      laserBeam.position.set(0.02, 0.77, 0);
-      optGroup.add(laserBeam);
-      scene.add(optGroup);
+      windowGlass.position.set(-1.2, 1.38, -ROWS / 2 - 0.07);
+      scene.add(windowGlass);
 
-      // (B) 双联算力服务器机柜 (5,2) & (5,3)
+      // 4. 通用写实 PBR 材质库
+      const brushedAlum = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.28, metalness: 0.82 });
+      const steelDark = new THREE.MeshStandardMaterial({ color: 0x2c3542, roughness: 0.42, metalness: 0.68 });
+      const steelMed = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.45, metalness: 0.6 });
+      const urBlueMat = new THREE.MeshStandardMaterial({ color: 0x267ec2, roughness: 0.34, metalness: 0.15 });
+      const urDarkJoint = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.48, metalness: 0.55 });
+      const esdMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78, metalness: 0.05 });
+      const rubberMat = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.9, metalness: 0.05 });
+      const carbonMat = new THREE.MeshStandardMaterial({ color: 0x1f242d, roughness: 0.38, metalness: 0.42 });
+
+      // =========================================================================
+      // 5. 图一工位：写实 UR5 六轴机械臂工作台 (2,4) & (3,4) + 解析法 IK
+      // =========================================================================
+      const armStation = new THREE.Group();
+      const armStationWorld = gridToWorld(2.5, 4);
+      armStation.position.set(armStationWorld.x, 0, armStationWorld.z);
+
+      // 工业铝合金框架实验台（高度 0.58）
+      const benchTop = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.07, 0.9), steelMed);
+      benchTop.position.y = 0.545;
+      benchTop.castShadow = true;
+      benchTop.receiveShadow = true;
+      armStation.add(benchTop);
+
+      const benchEsd = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.015, 0.8), esdMat);
+      benchEsd.position.y = 0.585;
+      benchEsd.receiveShadow = true;
+      armStation.add(benchEsd);
+
+      // 下层置物隔板 + 四根铝合金型材桌腿
+      const benchShelf = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.04, 0.76), steelDark);
+      benchShelf.position.y = 0.16;
+      armStation.add(benchShelf);
+      [[-0.86, -0.38], [0.86, -0.38], [-0.86, 0.38], [0.86, 0.38]].forEach((p) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.54, 0.06), brushedAlum);
+        leg.position.set(p[0], 0.27, p[1]);
+        leg.castShadow = true;
+        armStation.add(leg);
+      });
+
+      // 右侧上料定位托盘（样品箱刷新位）
+      const feederPad = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.02, 0.36), brushedAlum);
+      feederPad.position.set(0.5, 0.595, -0.04);
+      feederPad.receiveShadow = true;
+      armStation.add(feederPad);
+
+      // UR5 机械臂底座与 6 轴关节结构
+      const UR5_BX = -0.28;
+      const UR5_BY = 0.59;
+      const UR5_BZ = 0.04;
+      const UR5_D1 = 0.17;
+      const UR5_L1 = 0.64;
+      const UR5_L2 = 0.58;
+      const UR5_EE = 0.24;
+
+      const urBasePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.04, 24), steelDark);
+      urBasePlate.position.set(UR5_BX, UR5_BY + 0.02, UR5_BZ);
+      urBasePlate.castShadow = true;
+      armStation.add(urBasePlate);
+
+      const urBaseRing = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.145, 0.05, 24), brushedAlum);
+      urBaseRing.position.set(UR5_BX, UR5_BY + 0.065, UR5_BZ);
+      armStation.add(urBaseRing);
+
+      // Joint 1: 底座回转 (Yaw)
+      const urBaseYaw = new THREE.Group();
+      urBaseYaw.position.set(UR5_BX, UR5_BY + 0.09, UR5_BZ);
+      armStation.add(urBaseYaw);
+
+      const j1Column = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.12, 20), brushedAlum);
+      j1Column.position.y = 0.04;
+      j1Column.castShadow = true;
+      urBaseYaw.add(j1Column);
+
+      // Shoulder 侧置圆柱电机 + UR 标志蓝盖
+      const shoulderHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.082, 0.18, 20), urDarkJoint);
+      shoulderHousing.rotation.z = Math.PI / 2;
+      shoulderHousing.position.set(0.03, 0.08, 0);
+      shoulderHousing.castShadow = true;
+      urBaseYaw.add(shoulderHousing);
+
+      const shoulderCap = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.035, 20), urBlueMat);
+      shoulderCap.rotation.z = Math.PI / 2;
+      shoulderCap.position.set(-0.075, 0.08, 0);
+      urBaseYaw.add(shoulderCap);
+
+      // Joint 2: 大臂俯仰 (Shoulder Pitch)
+      const urShoulder = new THREE.Group();
+      urShoulder.position.set(0, UR5_D1 - 0.09, 0);
+      urBaseYaw.add(urShoulder);
+
+      const upperArmTube = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.062, UR5_L1 - 0.06, 20), brushedAlum);
+      upperArmTube.position.set(0.1, UR5_L1 / 2, 0);
+      upperArmTube.castShadow = true;
+      urShoulder.add(upperArmTube);
+
+      // 肘部关节圆柱与蓝盖
+      const elbowHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.16, 20), urDarkJoint);
+      elbowHousing.rotation.z = Math.PI / 2;
+      elbowHousing.position.set(0.05, UR5_L1, 0);
+      elbowHousing.castShadow = true;
+      urShoulder.add(elbowHousing);
+
+      const elbowCap = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.032, 20), urBlueMat);
+      elbowCap.rotation.z = Math.PI / 2;
+      elbowCap.position.set(0.14, UR5_L1, 0);
+      urShoulder.add(elbowCap);
+
+      // Joint 3: 小臂俯仰 (Elbow Pitch)
+      const urElbow = new THREE.Group();
+      urElbow.position.set(0, UR5_L1, 0);
+      urShoulder.add(urElbow);
+
+      const forearmTube = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, UR5_L2 - 0.04, 18), brushedAlum);
+      forearmTube.position.set(0, UR5_L2 / 2, 0);
+      forearmTube.castShadow = true;
+      urElbow.add(forearmTube);
+
+      // Joint 4/5/6: 腕部关节组 + Robotiq 风格双指平行夹爪
+      const urWrist = new THREE.Group();
+      urWrist.position.set(0, UR5_L2, 0);
+      urElbow.add(urWrist);
+
+      const wrist1 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.11, 18), urDarkJoint);
+      wrist1.rotation.z = Math.PI / 2;
+      urWrist.add(wrist1);
+      const wrist1Cap = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.025, 18), urBlueMat);
+      wrist1Cap.rotation.z = Math.PI / 2;
+      wrist1Cap.position.x = -0.062;
+      urWrist.add(wrist1Cap);
+
+      const wrist2 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.09, 18), brushedAlum);
+      wrist2.position.y = 0.055;
+      urWrist.add(wrist2);
+
+      const wrist3Cap = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.024, 18), urBlueMat);
+      wrist3Cap.position.y = 0.105;
+      urWrist.add(wrist3Cap);
+
+      // 平行双指夹爪本体（沿 urWrist +Y 方向伸出，总旋转 PI 时垂直朝下）
+      const gripperBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.065, 0.075), steelDark);
+      gripperBody.position.y = 0.145;
+      gripperBody.castShadow = true;
+      urWrist.add(gripperBody);
+
+      const fingerL = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.1, 0.04), brushedAlum);
+      fingerL.position.set(-0.075, 0.215, 0);
+      urWrist.add(fingerL);
+
+      const fingerR = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.1, 0.04), brushedAlum);
+      fingerR.position.set(0.075, 0.215, 0);
+      urWrist.add(fingerR);
+
+      // 末端夹取锚点（供样品箱精确跟踪）
+      const ur5GripAnchor = new THREE.Object3D();
+      ur5GripAnchor.position.set(0, UR5_EE, 0);
+      urWrist.add(ur5GripAnchor);
+
+      scene.add(armStation);
+
+      // 解析法 UR5 逆运动学求解器（输入世界坐标 targetPos）
+      const ur5CurrentEE = new THREE.Vector3(armStationWorld.x + 0.15, 1.05, armStationWorld.z + 0.15);
+      let ur5FingerOpen = 1.0; // 1.0 张开, 0.0 夹紧
+
+      function solveUR5IK(worldTarget) {
+        const lx = worldTarget.x - armStationWorld.x;
+        const ly = worldTarget.y;
+        const lz = worldTarget.z - armStationWorld.z;
+
+        const wx = lx - UR5_BX;
+        const wz = lz - UR5_BZ;
+        const wy = (ly + UR5_EE) - (UR5_BY + UR5_D1);
+
+        const yaw = Math.atan2(wx, wz);
+        const r = Math.hypot(wx, wz);
+        const rawD = Math.hypot(r, wy);
+        const D = clamp(rawD, 0.18, UR5_L1 + UR5_L2 - 0.02);
+
+        const cosAlpha = clamp((UR5_L1 * UR5_L1 + D * D - UR5_L2 * UR5_L2) / (2 * UR5_L1 * D), -1, 1);
+        const alpha = Math.acos(cosAlpha);
+        const beta = Math.atan2(wy, r);
+        const theta1 = beta + alpha;
+
+        const cosGamma = clamp((UR5_L1 * UR5_L1 + UR5_L2 * UR5_L2 - D * D) / (2 * UR5_L1 * UR5_L2), -1, 1);
+        const gamma = Math.acos(cosGamma);
+
+        const shoulderRotX = Math.PI / 2 - theta1;
+        const elbowRotX = Math.PI - gamma;
+        const wristRotX = Math.PI - (shoulderRotX + elbowRotX);
+
+        urBaseYaw.rotation.y = yaw;
+        urShoulder.rotation.x = shoulderRotX;
+        urElbow.rotation.x = elbowRotX;
+        urWrist.rotation.x = wristRotX;
+
+        const gap = 0.048 + ur5FingerOpen * 0.042;
+        fingerL.position.x = -gap;
+        fingerR.position.x = gap;
+      }
+
+      solveUR5IK(ur5CurrentEE);
+
+      // =========================================================================
+      // 6. 图二工位：无人机停机坪转运桌 (2,2) & (3,2) + 写实四旋翼无人机
+      // =========================================================================
+      const droneBench = new THREE.Group();
+      const droneBenchWorld = gridToWorld(2.5, 2);
+      droneBench.position.set(droneBenchWorld.x, 0, droneBenchWorld.z);
+
+      function createHelipadTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 256;
+        const g = c.getContext('2d');
+        g.fillStyle = '#334155';
+        g.fillRect(0, 0, 512, 256);
+
+        // 左侧光学标定台区域
+        g.fillStyle = '#1e293b';
+        g.fillRect(14, 14, 180, 228);
+        g.strokeStyle = '#64748b';
+        g.lineWidth = 3;
+        g.strokeRect(14, 14, 180, 228);
+
+        // 右侧无人机 "H" 停机坪
+        const cx = 358;
+        const cy = 128;
+        g.beginPath();
+        g.arc(cx, cy, 98, 0, Math.PI * 2);
+        g.fillStyle = '#1e293b';
+        g.fill();
+        g.lineWidth = 8;
+        g.strokeStyle = '#facc15';
+        g.stroke();
+
+        g.beginPath();
+        g.arc(cx, cy, 80, 0, Math.PI * 2);
+        g.lineWidth = 3;
+        g.strokeStyle = '#e2e8f0';
+        g.stroke();
+
+        g.fillStyle = '#f8fafc';
+        g.font = 'bold 96px sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText('H', cx, cy + 4);
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      const dTableTop = new THREE.Mesh(
+        new THREE.BoxGeometry(1.88, 0.08, 0.9),
+        [steelMed, steelMed, new THREE.MeshStandardMaterial({ map: createHelipadTexture(), roughness: 0.55, metalness: 0.2 }), steelMed, steelMed, steelMed]
+      );
+      dTableTop.position.y = 0.58;
+      dTableTop.castShadow = true;
+      dTableTop.receiveShadow = true;
+      droneBench.add(dTableTop);
+
+      [[-0.86, -0.38], [0.86, -0.38], [-0.86, 0.38], [0.86, 0.38]].forEach((p) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.56, 14), brushedAlum);
+        leg.position.set(p[0], 0.28, p[1]);
+        leg.castShadow = true;
+        droneBench.add(leg);
+      });
+
+      // 桌左侧小型光学对准传感器
+      const sensorUnit = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.22), steelDark);
+      sensorUnit.position.set(-0.56, 0.7, 0);
+      sensorUnit.castShadow = true;
+      droneBench.add(sensorUnit);
+      const sensorLens = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, 0.04, 16),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.1, metalness: 0.9 })
+      );
+      sensorLens.rotation.z = Math.PI / 2;
+      sensorLens.position.set(-0.42, 0.71, 0);
+      droneBench.add(sensorLens);
+      scene.add(droneBench);
+
+      // 写实碳纤维四旋翼无人机（停机坪中心在桌面右侧）
+      const DRONE_HOME = new THREE.Vector3(droneBenchWorld.x + 0.38, 0.62, droneBenchWorld.z);
+      const droneGroup = new THREE.Group();
+      droneGroup.position.copy(DRONE_HOME);
+
+      // 碳纤维中心机身 + 上壳 + 锂电池 + GPS 蘑菇头
+      const droneBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.32), carbonMat);
+      droneBody.position.y = 0.15;
+      droneBody.castShadow = true;
+      droneGroup.add(droneBody);
+
+      const droneShell = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.045, 0.26),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.32, metalness: 0.25 })
+      );
+      droneShell.position.y = 0.2;
+      droneShell.castShadow = true;
+      droneGroup.add(droneShell);
+
+      const gpsStem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.07, 8), carbonMat);
+      gpsStem.position.set(0, 0.25, -0.04);
+      droneGroup.add(gpsStem);
+      const gpsPuck = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.018, 16), steelDark);
+      gpsPuck.position.set(0, 0.29, -0.04);
+      droneGroup.add(gpsPuck);
+
+      // 前置云台相机
+      const camGimbal = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 12), steelDark);
+      camGimbal.position.set(0, 0.11, 0.17);
+      droneGroup.add(camGimbal);
+
+      // 底部货运电磁抓爪
+      const droneHook = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.04, 16), brushedAlum);
+      droneHook.position.set(0, 0.1, 0);
+      droneGroup.add(droneHook);
+
+      // 双碳纤维起落架（精确落在 y = 0 桌面）
+      [-0.14, 0.14].forEach((sx) => {
+        const skidBar = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.34, 8), carbonMat);
+        skidBar.rotation.x = Math.PI / 2;
+        skidBar.position.set(sx, 0.01, 0);
+        droneGroup.add(skidBar);
+        [-0.08, 0.08].forEach((sz) => {
+          const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 8), carbonMat);
+          strut.position.set(sx * 0.88, 0.075, sz);
+          strut.rotation.z = sx > 0 ? 0.16 : -0.16;
+          droneGroup.add(strut);
+        });
+      });
+
+      // 4 条 X 型碳纤维机臂 + 无刷电机 + 桨叶 + 高速旋转桨盘
+      const droneRotors = [];
+      const droneBlurDiscs = [];
+      const armAngles = [Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4, -Math.PI / 4];
+      armAngles.forEach((ang, idx) => {
+        const ax = Math.sin(ang) * 0.29;
+        const az = Math.cos(ang) * 0.29;
+
+        const armRod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.38, 10), carbonMat);
+        armRod.rotation.z = Math.PI / 2;
+        armRod.rotation.y = Math.PI / 2 - ang;
+        armRod.position.set(ax * 0.55, 0.165, az * 0.55);
+        armRod.castShadow = true;
+        droneGroup.add(armRod);
+
+        // 无刷电机外转子
+        const motor = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.032, 0.032, 0.04, 16),
+          new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.3, metalness: 0.85 })
+        );
+        motor.position.set(ax, 0.185, az);
+        droneGroup.add(motor);
+
+        // 航行灯（前绿后红）
+        const navLed = new THREE.Mesh(
+          new THREE.SphereGeometry(0.014, 8, 8),
+          new THREE.MeshBasicMaterial({ color: az > 0 ? 0x22c55e : 0xef4444 })
+        );
+        navLed.position.set(ax * 1.05, 0.15, az * 1.05);
+        droneGroup.add(navLed);
+
+        // 双叶碳纤维螺旋桨
+        const rotorHub = new THREE.Group();
+        rotorHub.position.set(ax, 0.212, az);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.006, 0.026), rubberMat);
+        rotorHub.add(blade);
+        droneGroup.add(rotorHub);
+        droneRotors.push(rotorHub);
+
+        const blurMat = new THREE.MeshBasicMaterial({
+          color: 0xe2e8f0,
+          transparent: true,
+          opacity: 0.0,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const blurDisc = new THREE.Mesh(new THREE.CircleGeometry(0.145, 20), blurMat);
+        blurDisc.rotation.x = -Math.PI / 2;
+        blurDisc.position.set(ax, 0.213, az);
+        droneGroup.add(blurDisc);
+        droneBlurDiscs.push(blurMat);
+      });
+
+      scene.add(droneGroup);
+
+      // =========================================================================
+      // 7. 算力机柜 (5,2)-(5,3) & 图三智能电动防爆储物柜 (7,3)-(7,4)
+      // =========================================================================
       const rackLeds = [];
       [2, 3].forEach((gy) => {
         const rack = new THREE.Group();
         const rp = gridToWorld(5, gy);
         rack.position.set(rp.x, 0, rp.z);
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.55, 0.86), darkMetal);
-        body.position.y = 0.775;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.56, 0.86), steelDark);
+        body.position.y = 0.78;
         body.castShadow = true;
         body.receiveShadow = true;
         rack.add(body);
-        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.04, 0.88), cyanGlowMat);
-        trim.position.y = 1.56;
-        rack.add(trim);
+
+        const frontMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.03, 1.38, 0.72),
+          new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7, metalness: 0.5 })
+        );
+        frontMesh.position.set(-0.425, 0.78, 0);
+        rack.add(frontMesh);
+
         for (let u = 0; u < 6; u++) {
-          const ledMat = new THREE.MeshBasicMaterial({ color: u % 2 === 0 ? 0x00e676 : 0x00f0ff });
-          const led = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.56), ledMat);
-          led.position.set(-0.43, 0.3 + u * 0.2, 0);
+          const ledMat = new THREE.MeshBasicMaterial({ color: u % 2 === 0 ? 0x22c55e : 0x38bdf8 });
+          const led = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.016, 0.06), ledMat);
+          led.position.set(-0.442, 0.34 + u * 0.19, -0.24);
           rack.add(led);
           rackLeds.push(ledMat);
         }
         scene.add(rack);
       });
 
-      // (C) 工业 6 轴机械臂工位 (2,4) & (3,4)
-      const armStation = new THREE.Group();
-      const armPos = gridToWorld(2.5, 4);
-      armStation.position.set(armPos.x, 0, armPos.z);
-      const armTable = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.42, 0.86), slateMetal);
-      armTable.position.y = 0.21;
-      armTable.castShadow = true;
-      armTable.receiveShadow = true;
-      armStation.add(armTable);
+      // 图三：两台带玻璃观察门与电动顶盖的智能防爆储物柜 (7,3) & (7,4)
+      const cabinets = [];
+      const cabYellowMat = new THREE.MeshStandardMaterial({ color: 0xd99b1e, roughness: 0.38, metalness: 0.25 });
+      const cabInteriorMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.2 });
 
-      const armJointColor = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.65 });
-      const armBase = new THREE.Group();
-      armBase.position.set(-0.22, 0.42, 0);
-      armStation.add(armBase);
-
-      const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.18, 16), darkMetal);
-      turret.position.y = 0.09;
-      armBase.add(turret);
-
-      const shoulderPivot = new THREE.Group();
-      shoulderPivot.position.y = 0.2;
-      armBase.add(shoulderPivot);
-      const lowerArm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.54, 0.11), armJointColor);
-      lowerArm.position.y = 0.27;
-      lowerArm.castShadow = true;
-      shoulderPivot.add(lowerArm);
-
-      const elbowPivot = new THREE.Group();
-      elbowPivot.position.y = 0.52;
-      shoulderPivot.add(elbowPivot);
-      const elbowHub = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 12), darkMetal);
-      elbowPivot.add(elbowHub);
-      const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.46, 0.085), armJointColor);
-      upperArm.position.y = 0.23;
-      upperArm.castShadow = true;
-      elbowPivot.add(upperArm);
-
-      const gripper = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 6), cyanGlowMat);
-      gripper.rotation.x = Math.PI;
-      gripper.position.y = 0.5;
-      elbowPivot.add(gripper);
-
-      const workpiece = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.14, 0.24),
-        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.8 })
-      );
-      workpiece.position.set(0.55, 0.49, 0);
-      armStation.add(workpiece);
-      scene.add(armStation);
-
-      // (D) 危化品防爆试剂柜 (7,3) & (7,4)
-      [3, 4].forEach((gy) => {
+      [3, 4].forEach((gy, idx) => {
         const cab = new THREE.Group();
         const cp = gridToWorld(7, gy);
         cab.position.set(cp.x, 0, cp.z);
-        const frame = new THREE.Mesh(
-          new THREE.BoxGeometry(0.82, 1.25, 0.84),
-          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.55 })
-        );
-        frame.position.y = 0.625;
-        frame.castShadow = true;
-        cab.add(frame);
-        const glass = new THREE.Mesh(
-          new THREE.BoxGeometry(0.03, 0.72, 0.62),
+
+        // 底座 + 四壁（顶部留出电动投递仓口，前侧留透明玻璃门）
+        const bottomBox = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.68, 0.84), cabYellowMat);
+        bottomBox.position.y = 0.34;
+        bottomBox.castShadow = true;
+        bottomBox.receiveShadow = true;
+        cab.add(bottomBox);
+
+        // 上半部中空收货仓（背板、左右侧板、钢化玻璃前门）
+        const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.68, 0.84), cabYellowMat);
+        backPlate.position.set(0.39, 1.02, 0);
+        backPlate.castShadow = true;
+        cab.add(backPlate);
+
+        const sideN = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.68, 0.06), cabYellowMat);
+        sideN.position.set(0, 1.02, -0.39);
+        sideN.castShadow = true;
+        cab.add(sideN);
+
+        const sideS = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.68, 0.06), cabYellowMat);
+        sideS.position.set(0, 1.02, 0.39);
+        sideS.castShadow = true;
+        cab.add(sideS);
+
+        // 柜内金属托盘货架 (y = 0.70)
+        const innerShelf = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.04, 0.72), cabInteriorMat);
+        innerShelf.position.set(0, 0.70, 0);
+        innerShelf.receiveShadow = true;
+        cab.add(innerShelf);
+
+        // 透明钢化玻璃前门 + 铝合金拉手
+        const glassDoor = new THREE.Mesh(
+          new THREE.BoxGeometry(0.025, 0.64, 0.74),
           new THREE.MeshStandardMaterial({
-            color: 0x38bdf8,
+            color: 0xdbeafe,
             transparent: true,
-            opacity: 0.35,
-            roughness: 0.1
+            opacity: 0.32,
+            roughness: 0.08,
+            metalness: 0.2
           })
         );
-        glass.position.set(-0.42, 0.72, 0);
-        cab.add(glass);
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.86), amberGlowMat);
-        strip.position.y = 1.26;
-        cab.add(strip);
+        glassDoor.position.set(-0.41, 1.02, 0);
+        cab.add(glassDoor);
+
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.03), brushedAlum);
+        handle.position.set(-0.44, 1.02, 0.28);
+        cab.add(handle);
+
+        // 顶部电动对开滑盖（左右两片，接收无人机时向两侧打开）
+        const hatchL = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.42), steelDark);
+        hatchL.position.set(0, 1.385, -0.21);
+        hatchL.castShadow = true;
+        cab.add(hatchL);
+
+        const hatchR = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.42), steelDark);
+        hatchR.position.set(0, 1.385, 0.21);
+        hatchR.castShadow = true;
+        cab.add(hatchR);
+
+        // 柜门顶部状态指示灯条
+        const statusMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
+        const statusStrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.56), statusMat);
+        statusStrip.position.set(-0.425, 1.38, 0);
+        cab.add(statusStrip);
+
+        const bayLight = new THREE.PointLight(0x22c55e, 0, 2.2);
+        bayLight.position.set(0, 1.2, 0);
+        cab.add(bayLight);
+
         scene.add(cab);
+        cabinets.push({
+          index: idx,
+          worldPos: new THREE.Vector3(cp.x, 0, cp.z),
+          hatchL: hatchL,
+          hatchR: hatchR,
+          statusMat: statusMat,
+          bayLight: bayLight,
+          hatchOpen: 0,
+          storedGroup: new THREE.Group(),
+          storedCount: 0
+        });
+        cab.add(cabinets[idx].storedGroup);
       });
 
-      // 5. 无线快充桩 (0,0)
+      // =========================================================================
+      // 8. 写实工业设备：无线充电桩 (0,0)、空调 (9,0)、排风机 (9,3)、顶灯、警灯
+      // =========================================================================
       const dockPos = gridToWorld(0, 0);
       const dockGroup = new THREE.Group();
-      dockGroup.position.set(dockPos.x, 0.02, dockPos.z);
-      const dockPad = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.45, 0.04, 24),
-        new THREE.MeshStandardMaterial({ color: 0x0b2a22, roughness: 0.3, metalness: 0.7 })
-      );
+      dockGroup.position.set(dockPos.x, 0, dockPos.z);
+      const dockPad = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.035, 24), steelDark);
+      dockPad.position.y = 0.018;
       dockGroup.add(dockPad);
       const dockRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.32, 0.39, 32),
-        new THREE.MeshBasicMaterial({ color: 0x00e676, side: THREE.DoubleSide })
+        new THREE.RingGeometry(0.28, 0.34, 28),
+        new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
       );
       dockRing.rotation.x = -Math.PI / 2;
-      dockRing.position.y = 0.03;
+      dockRing.position.y = 0.04;
       dockGroup.add(dockRing);
-      const dockPillar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, 0.14), darkMetal);
-      dockPillar.position.set(0, 0.36, -0.34);
-      dockGroup.add(dockPillar);
-      const dockLed = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.46, 0.03),
-        new THREE.MeshBasicMaterial({ color: 0x00e676 })
-      );
-      dockLed.position.set(0, 0.38, -0.26);
-      dockGroup.add(dockLed);
+      const dockTower = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.16), brushedAlum);
+      dockTower.position.set(0, 0.36, -0.34);
+      dockTower.castShadow = true;
+      dockGroup.add(dockTower);
       scene.add(dockGroup);
 
-      // 6. 四大联动执行设备 3D 模型
+      // 精密恒温空调 (9,0)
       const acPos = gridToWorld(9, 0);
       const acGroup = new THREE.Group();
       acGroup.position.set(acPos.x, 0, acPos.z);
-      const acBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.48, 0.68), slateMetal);
-      acBody.position.y = 0.74;
+      const acBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 1.62, 0.68),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.25 })
+      );
+      acBody.position.y = 0.81;
       acBody.castShadow = true;
       acGroup.add(acBody);
-      const acVentMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-      const acVent = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.38, 0.46), acVentMat);
-      acVent.position.set(-0.35, 1.15, 0);
+      const acVentMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
+      const acVent = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.36, 0.48), acVentMat);
+      acVent.position.set(-0.345, 1.32, 0);
       acGroup.add(acVent);
-      const acLight = new THREE.PointLight(0x38bdf8, 0, 4.5);
-      acLight.position.set(-0.6, 1.15, 0);
+      const acLight = new THREE.PointLight(0x38bdf8, 0, 4.0);
+      acLight.position.set(-0.65, 1.32, 0);
       acGroup.add(acLight);
       scene.add(acGroup);
 
+      // 强力排风机 (9,3)
       const fanPos = gridToWorld(9, 3);
       const fanGroup = new THREE.Group();
-      fanGroup.position.set(fanPos.x + 0.12, 0.75, fanPos.z);
-      const fanHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.24, 24), darkMetal);
+      fanGroup.position.set(fanPos.x + 0.12, 0.95, fanPos.z);
+      const fanHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.26, 24), steelMed);
       fanHousing.rotation.z = Math.PI / 2;
       fanGroup.add(fanHousing);
-      const fanRingMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-      const fanRing = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.035, 8, 28), fanRingMat);
+      const fanRingMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+      const fanRing = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.032, 8, 28), fanRingMat);
       fanRing.rotation.y = Math.PI / 2;
-      fanRing.position.x = -0.12;
+      fanRing.position.x = -0.13;
       fanGroup.add(fanRing);
       const fanBlades = new THREE.Group();
       fanBlades.position.x = -0.11;
       for (let b = 0; b < 4; b++) {
-        const blade = new THREE.Mesh(
-          new THREE.BoxGeometry(0.04, 0.34, 0.09),
-          new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 })
-        );
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.34, 0.09), brushedAlum);
         blade.rotation.x = (b * Math.PI) / 2;
         blade.position.y = Math.cos((b * Math.PI) / 2) * 0.14;
         blade.position.z = Math.sin((b * Math.PI) / 2) * 0.14;
@@ -606,85 +1054,95 @@
       fanGroup.add(fanBlades);
       scene.add(fanGroup);
 
+      // 墙面线性照明灯条 (4,0)
       const lightPos = gridToWorld(4, 0);
-      const ceilingBarMat = new THREE.MeshBasicMaterial({ color: 0xffb300 });
-      const ceilingBar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, 0.24), ceilingBarMat);
-      ceilingBar.position.set(lightPos.x, 1.38, lightPos.z - 0.2);
+      const ceilingBarMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+      const ceilingBar = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 0.16), ceilingBarMat);
+      ceilingBar.position.set(lightPos.x + 0.8, 2.15, -ROWS / 2 + 0.06);
       scene.add(ceilingBar);
 
+      // 声光应急告警立柱 (0,6)
       const alarmPos = gridToWorld(0, 6);
       const alarmGroup = new THREE.Group();
       alarmGroup.position.set(alarmPos.x, 0, alarmPos.z);
-      const alarmPole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.95, 16), darkMetal);
-      alarmPole.position.y = 0.475;
+      const alarmPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.11, 1.05, 16), steelDark);
+      alarmPole.position.y = 0.525;
+      alarmPole.castShadow = true;
       alarmGroup.add(alarmPole);
-      const alarmBeaconMat = new THREE.MeshBasicMaterial({ color: 0x3a1220 });
-      const alarmBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 16), alarmBeaconMat);
-      alarmBeacon.position.y = 1.06;
+      const alarmBeaconMat = new THREE.MeshBasicMaterial({ color: 0x7f1d1d });
+      const alarmBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.2, 16), alarmBeaconMat);
+      alarmBeacon.position.y = 1.15;
       alarmGroup.add(alarmBeacon);
-      const alarmLight = new THREE.PointLight(0xff2e5b, 0, 12);
-      alarmLight.position.set(0, 1.3, 0);
+      const alarmLight = new THREE.PointLight(0xef4444, 0, 14);
+      alarmLight.position.set(0, 1.45, 0);
       alarmGroup.add(alarmLight);
       scene.add(alarmGroup);
 
-      // 7. 3D 巡检机器人 ROBO-X1（AMR + 旋转激光雷达）
+      // =========================================================================
+      // 9. 写实工业 AMR 无人巡检搬运车（带顶置铝合金载货托盘）
+      // =========================================================================
       const robotGroup = new THREE.Group();
       const initRPos = gridToWorld(1, 1);
       robotGroup.position.set(initRPos.x, 0, initRPos.z);
 
-      const chassis = new THREE.Mesh(
-        new THREE.BoxGeometry(0.58, 0.22, 0.68),
-        new THREE.MeshStandardMaterial({ color: 0x16243d, roughness: 0.28, metalness: 0.78 })
-      );
-      chassis.position.y = 0.19;
-      chassis.castShadow = true;
-      robotGroup.add(chassis);
+      const amrLower = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.74), steelDark);
+      amrLower.position.y = 0.14;
+      amrLower.castShadow = true;
+      robotGroup.add(amrLower);
 
-      const topDeck = new THREE.Mesh(
-        new THREE.BoxGeometry(0.46, 0.09, 0.52),
-        new THREE.MeshStandardMaterial({ color: 0x263a5c, roughness: 0.35, metalness: 0.65 })
+      const amrShell = new THREE.Mesh(
+        new THREE.BoxGeometry(0.58, 0.16, 0.68),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.32, metalness: 0.18 })
       );
-      topDeck.position.y = 0.34;
-      topDeck.castShadow = true;
-      robotGroup.add(topDeck);
+      amrShell.position.y = 0.29;
+      amrShell.castShadow = true;
+      amrShell.receiveShadow = true;
+      robotGroup.add(amrShell);
 
-      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.85, metalness: 0.2 });
-      [[-0.31, 0.2], [0.31, 0.2], [-0.31, -0.2], [0.31, -0.2]].forEach((wp) => {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 16), wheelMat);
-        w.rotation.z = Math.PI / 2;
-        w.position.set(wp[0], 0.11, wp[1]);
-        robotGroup.add(w);
+      // 4 个工业橡胶驱动轮
+      [[-0.32, 0.22], [0.32, 0.22], [-0.32, -0.22], [0.32, -0.22]].forEach((wp) => {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.075, 16), rubberMat);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(wp[0], 0.105, wp[1]);
+        robotGroup.add(wheel);
       });
 
-      const robotAccentMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-      const sideStripL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.54), robotAccentMat);
-      sideStripL.position.set(-0.295, 0.22, 0);
-      robotGroup.add(sideStripL);
-      const sideStripR = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.54), robotAccentMat);
-      sideStripR.position.set(0.295, 0.22, 0);
-      robotGroup.add(sideStripR);
+      // 状态指示灯带
+      const robotAccentMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9 });
+      const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.035, 0.56), robotAccentMat);
+      stripL.position.set(-0.295, 0.29, 0);
+      robotGroup.add(stripL);
+      const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.035, 0.56), robotAccentMat);
+      stripR.position.set(0.295, 0.29, 0);
+      robotGroup.add(stripR);
 
-      const headLightMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
-      const hl1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.03), headLightMat);
-      hl1.position.set(-0.15, 0.22, 0.345);
-      robotGroup.add(hl1);
-      const hl2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.03), headLightMat);
-      hl2.position.set(0.15, 0.22, 0.345);
-      robotGroup.add(hl2);
+      // 车头激光雷达窗口与双 LED 车灯
+      const frontScanner = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.04), rubberMat);
+      frontScanner.position.set(0, 0.14, 0.37);
+      robotGroup.add(frontScanner);
 
+      // 车顶铝合金载货托盘 (顶面 y = 0.40) + 4 个限位角码
+      const cargoDeck = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.03, 0.38), brushedAlum);
+      cargoDeck.position.set(0, 0.385, -0.02);
+      cargoDeck.receiveShadow = true;
+      robotGroup.add(cargoDeck);
+      [[-0.17, -0.19], [0.17, -0.19], [-0.17, 0.15], [0.17, 0.15]].forEach((cp) => {
+        const corner = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.04), steelDark);
+        corner.position.set(cp[0], 0.415, cp[1]);
+        robotGroup.add(corner);
+      });
+
+      // 前置小型旋转 LiDAR 传感器（不遮挡后方载货区）
       const lidarGroup = new THREE.Group();
-      lidarGroup.position.y = 0.45;
-      const lidarCap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.12, 20), darkMetal);
+      lidarGroup.position.set(0, 0.41, 0.25);
+      const lidarCap = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.072, 0.075, 18), steelDark);
       lidarGroup.add(lidarCap);
-      const lidarRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.015, 8, 20), robotAccentMat);
-      lidarRing.rotation.x = Math.PI / 2;
-      lidarGroup.add(lidarRing);
       const lidarCone = new THREE.Mesh(
-        new THREE.CircleGeometry(1.15, 24, 0, Math.PI / 3),
+        new THREE.CircleGeometry(0.95, 22, 0, Math.PI / 3),
         new THREE.MeshBasicMaterial({
-          color: 0x00f0ff,
+          color: 0x0ea5e9,
           transparent: true,
-          opacity: 0.16,
+          opacity: 0.12,
           side: THREE.DoubleSide,
           depthWrite: false
         })
@@ -692,26 +1150,59 @@
       lidarCone.rotation.x = -Math.PI / 2;
       lidarGroup.add(lidarCone);
       robotGroup.add(lidarGroup);
-
-      const robotLight = new THREE.PointLight(0x00f0ff, 0.9, 3.6);
-      robotLight.position.set(0, 0.65, 0);
-      robotGroup.add(robotLight);
       scene.add(robotGroup);
 
-      // 8. 3D 发光 A* 导航轨线与终点全息信标
+      // =========================================================================
+      // 10. 写实精密样品转运箱（由 UR5 -> AMR -> 无人机 -> 防爆柜全程物理传递）
+      // =========================================================================
+      function createSampleBoxMesh() {
+        const boxGroup = new THREE.Group();
+        const mainCase = new THREE.Mesh(
+          new THREE.BoxGeometry(0.24, 0.16, 0.24),
+          new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35, metalness: 0.35 })
+        );
+        mainCase.castShadow = true;
+        mainCase.receiveShadow = true;
+        boxGroup.add(mainCase);
+
+        const lidTrim = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.025, 0.255), brushedAlum);
+        lidTrim.position.y = 0.045;
+        boxGroup.add(lidTrim);
+
+        // 顶部金属抓手环（供 UR5 与无人机抓爪咬合）
+        const topBracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.024, 0.05), steelDark);
+        topBracket.position.y = 0.09;
+        boxGroup.add(topBracket);
+
+        // 侧面白色标签条
+        const tag = new THREE.Mesh(
+          new THREE.BoxGeometry(0.005, 0.055, 0.12),
+          new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+        );
+        tag.position.set(-0.122, -0.01, 0);
+        boxGroup.add(tag);
+
+        return boxGroup;
+      }
+
+      const TABLE_BOX_POS = new THREE.Vector3(armStationWorld.x + 0.5, 0.68, armStationWorld.z - 0.04);
+      const activeBox = createSampleBoxMesh();
+      activeBox.position.copy(TABLE_BOX_POS);
+      scene.add(activeBox);
+
+      // 11. A* 地面引导线与浓烟粒子
       const pathGroup = new THREE.Group();
       scene.add(pathGroup);
       const beaconRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.24, 0.34, 28),
-        new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+        new THREE.RingGeometry(0.22, 0.30, 28),
+        new THREE.MeshBasicMaterial({ color: 0x0284c7, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
       );
       beaconRing.rotation.x = -Math.PI / 2;
-      beaconRing.position.y = 0.04;
+      beaconRing.position.y = 0.025;
       beaconRing.visible = false;
       scene.add(beaconRing);
 
-      // 9. 3D 动态浓烟粒子系统
-      const smokeCount = 90;
+      const smokeCount = 85;
       const smokePositions = new Float32Array(smokeCount * 3);
       for (let i = 0; i < smokeCount; i++) {
         smokePositions[i * 3] = (Math.random() - 0.5) * 8.5;
@@ -721,16 +1212,17 @@
       const smokeGeo = new THREE.BufferGeometry();
       smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePositions, 3));
       const smokeMat = new THREE.PointsMaterial({
-        color: 0xff9f43,
-        size: 0.42,
+        color: 0x94a3b8,
+        size: 0.48,
         transparent: true,
         opacity: 0.0,
         depthWrite: false
       });
-      const smokePoints = new THREE.Points(smokeGeo, smokeMat);
-      scene.add(smokePoints);
+      scene.add(new THREE.Points(smokeGeo, smokeMat));
 
-      // 10. 仿真状态同步
+      // =========================================================================
+      // 12. 协同任务 60FPS 动画状态机（UR5 装车 + 无人机空中配送）
+      // =========================================================================
       const simState = {
         robotX: 1,
         robotY: 1,
@@ -742,18 +1234,41 @@
         fanOn: false,
         lightOn: true,
         alarmOn: false,
+        missionPhase: 'IDLE',
+        missionTargetCabinet: 0,
+        deliveredCount: 0,
         path: []
       };
 
       const targetRobotWorld = new THREE.Vector3(initRPos.x, 0, initRPos.z);
       let targetYaw = 0;
 
+      // 物品归属: 'TABLE' | 'UR5' | 'AMR' | 'DRONE' | 'HIDDEN'
+      let boxOwner = 'TABLE';
+
+      // UR5 动画状态
+      let ur5AnimActive = false;
+      let ur5AnimTime = 0;
+      let ur5Notified = false;
+
+      // 无人机动画状态
+      let droneAnimActive = false;
+      let droneAnimTime = 0;
+      let droneNotified = false;
+      let droneRotorSpeed = 0;
+      let droneStoredThisRun = false;
+      let activeCabIdx = 0;
+
+      const UR5_HOME_POS = new THREE.Vector3(armStationWorld.x + 0.12, 1.12, armStationWorld.z + 0.12);
+      const tmpVec = new THREE.Vector3();
+      const prevDronePos = new THREE.Vector3().copy(DRONE_HOME);
+
       function stateToHex(st) {
-        if (st === 'CHARGING') return 0x00e676;
-        if (st === 'RETURNING') return 0xffb300;
-        if (st === 'EMERGENCY_STOP') return 0xff2e5b;
-        if (st === 'NAVIGATING') return 0xa855f7;
-        return 0x00f0ff;
+        if (st === 'CHARGING') return 0x16a34a;
+        if (st === 'RETURNING') return 0xd97706;
+        if (st === 'EMERGENCY_STOP') return 0xdc2626;
+        if (st === 'NAVIGATING') return 0x7c3aed;
+        return 0x0284c7;
       }
 
       function rebuildPathMeshes() {
@@ -766,25 +1281,51 @@
           beaconRing.visible = false;
           return;
         }
-        const pts = [new THREE.Vector3(targetRobotWorld.x, 0.08, targetRobotWorld.z)];
+        const pts = [new THREE.Vector3(targetRobotWorld.x, 0.04, targetRobotWorld.z)];
         for (let i = 0; i < simState.path.length; i++) {
           const p = gridToWorld(simState.path[i].x, simState.path[i].y);
-          pts.push(new THREE.Vector3(p.x, 0.08, p.z));
+          pts.push(new THREE.Vector3(p.x, 0.04, p.z));
           const nodeDot = new THREE.Mesh(
-            new THREE.SphereGeometry(0.065, 10, 10),
+            new THREE.SphereGeometry(0.055, 10, 10),
             new THREE.MeshBasicMaterial({ color: accentHex })
           );
-          nodeDot.position.set(p.x, 0.08, p.z);
+          nodeDot.position.set(p.x, 0.04, p.z);
           pathGroup.add(nodeDot);
         }
-        const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
-        const lineMat = new THREE.LineBasicMaterial({ color: accentHex });
-        pathGroup.add(new THREE.Line(lineGeo, lineMat));
-
+        pathGroup.add(new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color: accentHex })
+        ));
         const last = pts[pts.length - 1];
-        beaconRing.position.set(last.x, 0.05, last.z);
+        beaconRing.position.set(last.x, 0.03, last.z);
         beaconRing.material.color.setHex(accentHex);
         beaconRing.visible = true;
+      }
+
+      function updateHudLabels() {
+        const hudText = document.getElementById('hudText');
+        const hudDot = document.getElementById('hudDot');
+        const missionText = document.getElementById('missionText');
+        const btnMission = document.getElementById('btnMission');
+
+        hudText.textContent = `写实实验室 · AMR(${simState.robotX},${simState.robotY}) · ${simState.temperature.toFixed(1)}°C`;
+        hudDot.style.background = simState.alarmOn ? '#ef4444' : '#22c55e';
+
+        const phaseMap = {
+          IDLE: `自由巡检模式 · 累计投递 ${simState.deliveredCount} 单`,
+          TO_UR5: '① AMR 正前往 UR5 机械臂工位 (2,5)',
+          UR5_LOADING: '② UR5 机械臂逆运动学抓取装车中...',
+          TO_DRONE: '③ AMR 载货前往无人机转运台 (3,3)',
+          DRONE_DELIVERING: `④ 无人机起飞空投至 ${simState.missionTargetCabinet === 0 ? '1号' : '2号'}防爆柜...`
+        };
+        missionText.textContent = phaseMap[simState.missionPhase] || phaseMap.IDLE;
+        if (simState.missionPhase === 'IDLE') {
+          btnMission.textContent = '🚀 协同配送';
+          btnMission.className = 'mission-btn';
+        } else {
+          btnMission.textContent = `⏹ 配送中(${simState.deliveredCount})`;
+          btnMission.className = 'mission-btn running';
+        }
       }
 
       window.updateLabState = function (payload) {
@@ -797,6 +1338,7 @@
         }
         targetRobotWorld.set(nextWorld.x, 0, nextWorld.z);
 
+        const prevPhase = simState.missionPhase;
         simState.robotX = payload.robotX;
         simState.robotY = payload.robotY;
         simState.robotState = payload.robotState || 'PATROLLING';
@@ -807,39 +1349,298 @@
         simState.fanOn = !!payload.fanOn;
         simState.lightOn = !!payload.lightOn;
         simState.alarmOn = !!payload.alarmOn;
+        simState.missionPhase = payload.missionPhase || 'IDLE';
+        simState.missionTargetCabinet = payload.missionTargetCabinet || 0;
+        simState.deliveredCount = payload.deliveredCount || 0;
         simState.path = payload.path || [];
+
+        // 状态切换同步动画与样品箱归属（兼容横屏重载恢复）
+        if (simState.missionPhase === 'TO_UR5') {
+          boxOwner = 'TABLE';
+          ur5AnimActive = false;
+          droneAnimActive = false;
+        } else if (simState.missionPhase === 'UR5_LOADING' && prevPhase !== 'UR5_LOADING') {
+          boxOwner = 'TABLE';
+          ur5AnimActive = true;
+          ur5AnimTime = 0;
+          ur5Notified = false;
+        } else if (simState.missionPhase === 'TO_DRONE') {
+          boxOwner = 'AMR';
+          ur5AnimActive = false;
+        } else if (simState.missionPhase === 'DRONE_DELIVERING' && prevPhase !== 'DRONE_DELIVERING') {
+          boxOwner = 'AMR';
+          droneAnimActive = true;
+          droneAnimTime = 0;
+          droneNotified = false;
+          droneStoredThisRun = false;
+          activeCabIdx = simState.missionTargetCabinet % cabinets.length;
+        } else if (simState.missionPhase === 'IDLE') {
+          ur5AnimActive = false;
+          droneAnimActive = false;
+          if (boxOwner === 'UR5' || boxOwner === 'DRONE') {
+            boxOwner = 'TABLE';
+          }
+        }
 
         const hex = stateToHex(simState.robotState);
         robotAccentMat.color.setHex(hex);
         lidarCone.material.color.setHex(hex);
-        robotLight.color.setHex(hex);
 
-        acVentMat.color.setHex(simState.acOn ? 0x38bdf8 : 0x1e293b);
-        acLight.intensity = simState.acOn ? 1.5 : 0;
-        fanRingMat.color.setHex(simState.fanOn ? 0x00e676 : 0x1e293b);
-        ceilingBarMat.color.setHex(simState.lightOn ? 0xffd166 : 0x1e293b);
-        keyLight.intensity = simState.lightOn ? 1.38 : 0.32;
-        hemiLight.intensity = simState.lightOn ? 0.72 : 0.25;
+        acVentMat.color.setHex(simState.acOn ? 0x38bdf8 : 0x475569);
+        acLight.intensity = simState.acOn ? 1.2 : 0;
+        fanRingMat.color.setHex(simState.fanOn ? 0x22c55e : 0x334155);
+        ceilingBarMat.color.setHex(simState.lightOn ? 0xfffbeb : 0x475569);
+        keyLight.intensity = simState.lightOn ? 1.32 : 0.28;
+        hemiLight.intensity = simState.lightOn ? 0.95 : 0.28;
+        fillLight.intensity = simState.lightOn ? 0.45 : 0.15;
 
-        const hudText = document.getElementById('hudText');
-        const hudDot = document.getElementById('hudDot');
-        hudText.textContent = `3D DIGITAL TWIN · (${simState.robotX},${simState.robotY}) · ${simState.temperature.toFixed(1)}°C`;
-        hudDot.style.background = simState.alarmOn ? '#ff2e5b' : '#00f0ff';
-
+        updateHudLabels();
         rebuildPathMeshes();
       };
 
-      // 11. 自由相机交互（单指按模式旋转/平移 + 双指同时平移与缩放 + 鼠标右键随时平移 + 轻点寻路）
+      function updateUR5PickAndPlace(dt) {
+        if (!ur5AnimActive) {
+          // 空闲时缓慢平滑回到标准待机姿态
+          ur5CurrentEE.lerp(UR5_HOME_POS, Math.min(1, dt * 4.0));
+          ur5FingerOpen += (1.0 - ur5FingerOpen) * Math.min(1, dt * 6.0);
+          solveUR5IK(ur5CurrentEE);
+          return;
+        }
+
+        // 等 AMR 车身平滑滑行停稳在 (2,5) 后再开始机械臂抓取
+        const amrDist = Math.hypot(
+          robotGroup.position.x - targetRobotWorld.x,
+          robotGroup.position.z - targetRobotWorld.z
+        );
+        if (ur5AnimTime === 0 && amrDist > 0.14) {
+          return;
+        }
+
+        ur5AnimTime += dt;
+        const amrDropPos = new THREE.Vector3(robotGroup.position.x, 0.48, robotGroup.position.z - 0.02);
+        const prePick = new THREE.Vector3(TABLE_BOX_POS.x, TABLE_BOX_POS.y + 0.34, TABLE_BOX_POS.z);
+        const pickPt = new THREE.Vector3(TABLE_BOX_POS.x, TABLE_BOX_POS.y, TABLE_BOX_POS.z);
+        const liftMid = new THREE.Vector3(
+          (TABLE_BOX_POS.x + amrDropPos.x) * 0.5,
+          1.16,
+          (TABLE_BOX_POS.z + amrDropPos.z) * 0.5
+        );
+        const prePlace = new THREE.Vector3(amrDropPos.x, amrDropPos.y + 0.36, amrDropPos.z);
+
+        const t = ur5AnimTime;
+        if (t < 0.85) {
+          // 1. 移动至样品箱正上方
+          ur5CurrentEE.lerpVectors(UR5_HOME_POS, prePick, easeInOut(t / 0.85));
+          ur5FingerOpen = 1.0;
+        } else if (t < 1.45) {
+          // 2. 垂直下降套住样品箱
+          ur5CurrentEE.lerpVectors(prePick, pickPt, easeInOut((t - 0.85) / 0.6));
+          ur5FingerOpen = 1.0;
+        } else if (t < 1.8) {
+          // 3. 电动双指夹紧
+          ur5CurrentEE.copy(pickPt);
+          ur5FingerOpen = 1.0 - easeInOut((t - 1.45) / 0.35);
+          if (t > 1.72) {
+            boxOwner = 'UR5';
+          }
+        } else if (t < 2.45) {
+          // 4. 垂直提起
+          boxOwner = 'UR5';
+          ur5CurrentEE.lerpVectors(pickPt, prePick, easeInOut((t - 1.8) / 0.65));
+          ur5FingerOpen = 0.0;
+        } else if (t < 3.45) {
+          // 5. 弧线摆渡至 AMR 货斗上方
+          const p = easeInOut((t - 2.45) / 1.0);
+          const a = new THREE.Vector3().lerpVectors(prePick, liftMid, p);
+          const b = new THREE.Vector3().lerpVectors(liftMid, prePlace, p);
+          ur5CurrentEE.lerpVectors(a, b, p);
+          ur5FingerOpen = 0.0;
+        } else if (t < 4.1) {
+          // 6. 精准下放至 AMR 货斗
+          ur5CurrentEE.lerpVectors(prePlace, amrDropPos, easeInOut((t - 3.45) / 0.65));
+          ur5FingerOpen = 0.0;
+        } else if (t < 4.45) {
+          // 7. 松开夹爪完成交接
+          ur5CurrentEE.copy(amrDropPos);
+          ur5FingerOpen = easeInOut((t - 4.1) / 0.35);
+          if (t > 4.22) {
+            boxOwner = 'AMR';
+          }
+        } else if (t < 5.05) {
+          // 8. 抬臂回正
+          ur5CurrentEE.lerpVectors(amrDropPos, prePlace, easeInOut((t - 4.45) / 0.6));
+          ur5FingerOpen = 1.0;
+        } else if (t < 5.75) {
+          ur5CurrentEE.lerpVectors(prePlace, UR5_HOME_POS, easeInOut((t - 5.05) / 0.7));
+          ur5FingerOpen = 1.0;
+        } else {
+          ur5AnimActive = false;
+          if (!ur5Notified) {
+            ur5Notified = true;
+            if (window.roboBridge && typeof window.roboBridge.onMissionStepDone === 'function') {
+              window.roboBridge.onMissionStepDone('UR5_LOADING');
+            }
+          }
+        }
+
+        solveUR5IK(ur5CurrentEE);
+      }
+
+      function addStoredBoxToCabinet(cab) {
+        if (cab.storedCount >= 4) {
+          while (cab.storedGroup.children.length > 0) {
+            cab.storedGroup.remove(cab.storedGroup.children[0]);
+          }
+          cab.storedCount = 0;
+        }
+        const mini = createSampleBoxMesh();
+        const col = cab.storedCount % 2;
+        const row = Math.floor(cab.storedCount / 2);
+        mini.position.set(col === 0 ? -0.14 : 0.14, 0.80 + row * 0.17, col === 0 ? -0.14 : 0.14);
+        cab.storedGroup.add(mini);
+        cab.storedCount += 1;
+      }
+
+      function updateDroneDelivery(dt) {
+        const cab = cabinets[activeCabIdx];
+        prevDronePos.copy(droneGroup.position);
+
+        if (!droneAnimActive) {
+          droneGroup.position.lerp(DRONE_HOME, Math.min(1, dt * 4.0));
+          droneGroup.rotation.x *= 0.9;
+          droneGroup.rotation.z *= 0.9;
+          droneRotorSpeed = Math.max(0, droneRotorSpeed - dt * 18);
+          return;
+        }
+
+        // 等 AMR 停稳在转运点 (3,3) 后起飞
+        const amrDist = Math.hypot(
+          robotGroup.position.x - targetRobotWorld.x,
+          robotGroup.position.z - targetRobotWorld.z
+        );
+        if (droneAnimTime === 0 && amrDist > 0.14) {
+          return;
+        }
+
+        droneAnimTime += dt;
+        const t = droneAnimTime;
+        const amrHover = new THREE.Vector3(robotGroup.position.x, 1.72, robotGroup.position.z);
+        const amrGrab = new THREE.Vector3(robotGroup.position.x, 0.65, robotGroup.position.z);
+        const amrClimb = new THREE.Vector3(robotGroup.position.x, 2.38, robotGroup.position.z);
+        const cabHover = new THREE.Vector3(cab.worldPos.x, 2.38, cab.worldPos.z);
+        const cabDrop = new THREE.Vector3(cab.worldPos.x, 1.56, cab.worldPos.z);
+        const homeHover = new THREE.Vector3(DRONE_HOME.x, 1.95, DRONE_HOME.z);
+
+        let wantHatch = 0;
+
+        if (t < 0.7) {
+          // 1. 电机预热加速
+          droneRotorSpeed = 34 * (t / 0.7);
+          droneGroup.position.copy(DRONE_HOME);
+        } else if (t < 1.9) {
+          // 2. 起飞并飞至 AMR 上空
+          droneRotorSpeed = 38;
+          const p = easeInOut((t - 0.7) / 1.2);
+          const mid = new THREE.Vector3(DRONE_HOME.x, 1.65, DRONE_HOME.z);
+          const a = new THREE.Vector3().lerpVectors(DRONE_HOME, mid, p);
+          const b = new THREE.Vector3().lerpVectors(mid, amrHover, p);
+          droneGroup.position.lerpVectors(a, b, p);
+        } else if (t < 2.8) {
+          // 3. 垂直下降抓取 AMR 车顶样品箱
+          droneRotorSpeed = 38;
+          droneGroup.position.lerpVectors(amrHover, amrGrab, easeInOut((t - 1.9) / 0.9));
+        } else if (t < 3.15) {
+          // 4. 电磁货爪吸合
+          droneRotorSpeed = 40;
+          droneGroup.position.copy(amrGrab);
+          if (t > 2.95) {
+            boxOwner = 'DRONE';
+          }
+        } else if (t < 4.0) {
+          // 5. 吊装爬升至越障巡航高度 (2.38m，高过算力机柜)
+          boxOwner = 'DRONE';
+          droneRotorSpeed = 42;
+          droneGroup.position.lerpVectors(amrGrab, amrClimb, easeInOut((t - 3.15) / 0.85));
+        } else if (t < 5.7) {
+          // 6. 飞越实验室上空直抵目标防爆柜，同时柜顶电动滑盖打开
+          droneRotorSpeed = 42;
+          wantHatch = 1;
+          droneGroup.position.lerpVectors(amrClimb, cabHover, easeInOut((t - 4.0) / 1.7));
+        } else if (t < 6.6) {
+          // 7. 悬停下降对准防爆柜投递仓
+          droneRotorSpeed = 40;
+          wantHatch = 1;
+          droneGroup.position.lerpVectors(cabHover, cabDrop, easeInOut((t - 5.7) / 0.9));
+        } else if (t < 7.15) {
+          // 8. 释放样品箱精准落入柜内货架
+          droneRotorSpeed = 38;
+          wantHatch = 1;
+          droneGroup.position.copy(cabDrop);
+          if (!droneStoredThisRun && t > 6.82) {
+            droneStoredThisRun = true;
+            boxOwner = 'HIDDEN';
+            addStoredBoxToCabinet(cab);
+          }
+        } else if (t < 7.85) {
+          // 9. 爬升撤离
+          droneRotorSpeed = 38;
+          wantHatch = 1;
+          droneGroup.position.lerpVectors(cabDrop, cabHover, easeInOut((t - 7.15) / 0.7));
+        } else if (t < 9.5) {
+          // 10. 返航飞回停机坪上空，防爆柜滑盖自动关闭
+          droneRotorSpeed = 38;
+          wantHatch = 0;
+          droneGroup.position.lerpVectors(cabHover, homeHover, easeInOut((t - 7.85) / 1.65));
+        } else if (t < 10.45) {
+          // 11. 垂直精准降落至 "H" 停机坪
+          droneRotorSpeed = 34;
+          droneGroup.position.lerpVectors(homeHover, DRONE_HOME, easeInOut((t - 9.5) / 0.95));
+        } else if (t < 11.05) {
+          // 12. 桨叶减速停机，新样品箱就位
+          droneGroup.position.copy(DRONE_HOME);
+          droneRotorSpeed = 34 * (1 - (t - 10.45) / 0.6);
+          boxOwner = 'TABLE';
+        } else {
+          droneAnimActive = false;
+          droneRotorSpeed = 0;
+          boxOwner = 'TABLE';
+          if (!droneNotified) {
+            droneNotified = true;
+            if (window.roboBridge && typeof window.roboBridge.onMissionStepDone === 'function') {
+              window.roboBridge.onMissionStepDone('DRONE_DELIVERING');
+            }
+          }
+        }
+
+        // 根据水平飞行速度计算写实俯仰/滚转倾角
+        const vx = (droneGroup.position.x - prevDronePos.x) / Math.max(dt, 0.005);
+        const vz = (droneGroup.position.z - prevDronePos.z) / Math.max(dt, 0.005);
+        const targetPitch = clamp(vz * 0.075, -0.24, 0.24);
+        const targetRoll = clamp(-vx * 0.075, -0.24, 0.24);
+        droneGroup.rotation.x += (targetPitch - droneGroup.rotation.x) * Math.min(1, dt * 8);
+        droneGroup.rotation.z += (targetRoll - droneGroup.rotation.z) * Math.min(1, dt * 8);
+
+        // 悬停微幅气流呼吸
+        if (droneRotorSpeed > 15 && Math.abs(vx) + Math.abs(vz) < 0.08 && droneGroup.position.y > DRONE_HOME.y + 0.1) {
+          droneGroup.position.y += Math.sin(t * 7.5) * 0.004;
+        }
+
+        // 更新目标柜顶盖目标开度
+        cab.wantHatch = wantHatch;
+      }
+
+      // =========================================================================
+      // 13. 自由相机交互（单指旋转/平移 + 双指平移缩放 + 右键平移 + 点地寻路）
+      // =========================================================================
       const raycaster = new THREE.Raycaster();
       const pointerNdc = new THREE.Vector2();
       let isDragging = false;
-      let activeButton = 0; // 0 左键，2 右键/中键
+      let activeButton = 0;
       let startX = 0;
       let startY = 0;
       let lastX = 0;
       let lastY = 0;
       let movedDist = 0;
-
       let pinchStartDist = 0;
       let lastTwoCenterX = 0;
       let lastTwoCenterY = 0;
@@ -904,12 +1705,10 @@
           const curCenterX = (t0.clientX + t1.clientX) * 0.5;
           const curCenterY = (t0.clientY + t1.clientY) * 0.5;
 
-          // 双指捏合缩放
           const pinchDelta = pinchStartDist - curDist;
           camDist = clamp(camDist + pinchDelta * 0.022, 1.8, 18.0);
           pinchStartDist = curDist;
 
-          // 双指拖动自由平移
           const panDx = curCenterX - lastTwoCenterX;
           const panDy = curCenterY - lastTwoCenterY;
           if (Math.abs(panDx) + Math.abs(panDy) > 0.5) {
@@ -927,7 +1726,6 @@
         isDragging = false;
       });
 
-      // 鼠标交互（左键跟随模式，右键/中键随时自由平移，滚轮缩放）
       canvas.addEventListener('mousedown', (e) => {
         isDragging = true;
         activeButton = e.button;
@@ -941,7 +1739,6 @@
         const dx = e.clientX - lastX;
         const dy = e.clientY - lastY;
         movedDist += Math.hypot(dx, dy);
-
         const shouldPan = activeButton === 2 || activeButton === 1 || e.shiftKey || dragMode === 'pan';
         if (shouldPan) {
           panCameraByPixels(dx, dy);
@@ -967,7 +1764,9 @@
 
       window.addEventListener('resize', syncViewportSize);
 
-      // 12. 60FPS 动画与相机主循环
+      // =========================================================================
+      // 14. 60FPS 主渲染循环
+      // =========================================================================
       const clock = new THREE.Clock();
       function animate() {
         requestAnimationFrame(animate);
@@ -976,56 +1775,89 @@
         const dt = Math.min(clock.getDelta(), 0.05);
         const t = clock.elapsedTime;
 
+        // 1. AMR 平滑移动与转向
         robotGroup.position.x += (targetRobotWorld.x - robotGroup.position.x) * Math.min(1, dt * 6.5);
         robotGroup.position.z += (targetRobotWorld.z - robotGroup.position.z) * Math.min(1, dt * 6.5);
-
         let diffYaw = targetYaw - robotGroup.rotation.y;
         while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
         while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
         robotGroup.rotation.y += diffYaw * Math.min(1, dt * 8.0);
 
         if (simState.robotState !== 'EMERGENCY_STOP') {
-          lidarGroup.rotation.y += dt * 4.5;
+          lidarGroup.rotation.y += dt * 4.2;
         }
 
-        armBase.rotation.y = Math.sin(t * 0.8) * 0.85;
-        shoulderPivot.rotation.z = -0.35 + Math.sin(t * 1.1) * 0.28;
-        elbowPivot.rotation.z = -0.95 + Math.cos(t * 1.1) * 0.32;
+        // 2. 更新 UR5 抓取动画与无人机飞行动画
+        updateUR5PickAndPlace(dt);
+        updateDroneDelivery(dt);
 
+        // 3. 无人机螺旋桨转动与桨盘残影
+        for (let i = 0; i < droneRotors.length; i++) {
+          droneRotors[i].rotation.y += dt * droneRotorSpeed * (i % 2 === 0 ? 1 : -1);
+          droneBlurDiscs[i].opacity = clamp((droneRotorSpeed - 12) / 30, 0, 0.34);
+        }
+
+        // 4. 更新样品箱实时世界坐标（无缝交接）
+        if (boxOwner === 'TABLE') {
+          activeBox.visible = true;
+          activeBox.position.copy(TABLE_BOX_POS);
+          activeBox.rotation.set(0, 0, 0);
+        } else if (boxOwner === 'UR5') {
+          activeBox.visible = true;
+          armStation.updateMatrixWorld(true);
+          ur5GripAnchor.getWorldPosition(tmpVec);
+          activeBox.position.copy(tmpVec);
+          activeBox.rotation.set(0, urBaseYaw.rotation.y, 0);
+        } else if (boxOwner === 'AMR') {
+          activeBox.visible = true;
+          activeBox.position.set(robotGroup.position.x, 0.48, robotGroup.position.z - 0.02);
+          activeBox.rotation.set(0, robotGroup.rotation.y, 0);
+        } else if (boxOwner === 'DRONE') {
+          activeBox.visible = true;
+          activeBox.position.set(droneGroup.position.x, droneGroup.position.y - 0.02, droneGroup.position.z);
+          activeBox.rotation.set(droneGroup.rotation.x * 0.6, 0, droneGroup.rotation.z * 0.6);
+        } else {
+          activeBox.visible = false;
+        }
+
+        // 5. 更新防爆柜电动顶盖滑开/闭合动画与状态灯
+        for (let i = 0; i < cabinets.length; i++) {
+          const c = cabinets[i];
+          const targetOpen = (droneAnimActive && i === activeCabIdx && c.wantHatch) ? 1 : 0;
+          c.hatchOpen += (targetOpen - c.hatchOpen) * Math.min(1, dt * 5.0);
+          c.hatchL.position.z = -0.21 - c.hatchOpen * 0.36;
+          c.hatchR.position.z = 0.21 + c.hatchOpen * 0.36;
+          if (c.hatchOpen > 0.1) {
+            c.statusMat.color.setHex(0x22c55e);
+            c.bayLight.intensity = 1.6 * c.hatchOpen;
+          } else {
+            c.statusMat.color.setHex(0x0284c7);
+            c.bayLight.intensity = 0;
+          }
+        }
+
+        // 6. 排风机、告警灯、服务器 LED、浓烟粒子
         if (simState.fanOn) {
           fanBlades.rotation.x += dt * 16.0;
         }
-
         if (simState.alarmOn) {
           const pulse = 0.5 + 0.5 * Math.sin(t * 11.0);
-          alarmBeaconMat.color.setHex(pulse > 0.45 ? 0xff2e5b : 0x550819);
-          alarmLight.intensity = 1.6 + pulse * 2.4;
-          alarmLight.position.x = Math.cos(t * 6.0) * 1.2;
-          alarmLight.position.z = Math.sin(t * 6.0) * 1.2;
+          alarmBeaconMat.color.setHex(pulse > 0.45 ? 0xef4444 : 0x7f1d1d);
+          alarmLight.intensity = 1.8 + pulse * 2.6;
+          alarmLight.position.x = Math.cos(t * 6.0) * 1.1;
+          alarmLight.position.z = Math.sin(t * 6.0) * 1.1;
         } else {
-          alarmBeaconMat.color.setHex(0x2a1019);
+          alarmBeaconMat.color.setHex(0x7f1d1d);
           alarmLight.intensity = 0;
         }
 
         if (Math.floor(t * 8) % 2 === 0) {
           for (let i = 0; i < rackLeds.length; i++) {
-            if ((i + Math.floor(t * 5)) % 4 === 0) {
-              rackLeds[i].color.setHex(0x00f0ff);
-            } else {
-              rackLeds[i].color.setHex(0x00e676);
-            }
+            rackLeds[i].color.setHex((i + Math.floor(t * 5)) % 4 === 0 ? 0x38bdf8 : 0x22c55e);
           }
         }
 
-        const dockScale = 0.94 + Math.sin(t * 3.5) * 0.08;
-        dockRing.scale.set(dockScale, dockScale, 1);
-
-        if (beaconRing.visible) {
-          const bs = 0.88 + Math.sin(t * 5.0) * 0.16;
-          beaconRing.scale.set(bs, bs, 1);
-        }
-
-        const smokeDensity = Math.max(0, Math.min(0.75, (simState.smoke - 12) / 85));
+        const smokeDensity = clamp((simState.smoke - 12) / 85, 0, 0.72);
         smokeMat.opacity = smokeDensity;
         if (smokeDensity > 0.01) {
           const posArr = smokeGeo.attributes.position.array;
@@ -1038,16 +1870,20 @@
           smokeGeo.attributes.position.needsUpdate = true;
         }
 
-        // 仅在“跟随”模式下自动锁定机器人；自由平移模式下保持用户拖拽的焦点
+        // 7. 相机平滑跟踪（跟随模式在无人机起飞时自动追焦无人机！）
         if (camMode === 'follow') {
-          desiredTarget.set(robotGroup.position.x, 0.35, robotGroup.position.z);
+          if (droneAnimActive) {
+            desiredTarget.set(droneGroup.position.x, droneGroup.position.y * 0.7, droneGroup.position.z);
+          } else {
+            desiredTarget.set(robotGroup.position.x, 0.45, robotGroup.position.z);
+          }
         }
         camTarget.lerp(desiredTarget, Math.min(1, dt * 8.5));
 
         if (panIndicatorAlpha > 0.01) {
           panIndicatorAlpha = Math.max(0, panIndicatorAlpha - dt * 1.6);
           panReticleMat.opacity = panIndicatorAlpha;
-          panReticle.position.set(camTarget.x, 0.035, camTarget.z);
+          panReticle.position.set(camTarget.x, 0.025, camTarget.z);
         } else {
           panReticleMat.opacity = 0;
         }

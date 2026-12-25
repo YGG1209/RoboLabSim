@@ -326,6 +326,10 @@ struct Index {
           },
           onToggleFullscreen: () => {
             this.setLandscapeFullscreen(true);
+          },
+          onEngineUpdated: () => {
+            this.persistState();
+            this.syncUiFromEngine();
           }
         })
       } else {
@@ -729,6 +733,10 @@ struct Index {
           },
           onToggleFullscreen: () => {
             this.setLandscapeFullscreen(false);
+          },
+          onEngineUpdated: () => {
+            this.persistState();
+            this.syncUiFromEngine();
           }
         })
           .width('100%')
